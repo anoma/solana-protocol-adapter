@@ -21,6 +21,7 @@ import {
   buildInitialize,
   assertFixtureUnsettled,
   buildSettleRemainingAccounts,
+  EMPTY_TRANSACTION,
   settleBuilder,
   settleFromTxDataBuilder,
   useAdapterSuite,
@@ -90,20 +91,18 @@ describe("settlement", () => {
       );
     });
 
-    it("rejects Delta::Witness (balance conservation bypass attempt)", async () => {
-      // A WELL-FORMED transaction carrying Delta::Witness — the fixture's
-      // aggregated transaction with its delta proof replaced by the actual
-      // delta witness (fixture-gen's witness_delta.json error variant). It
-      // deserializes cleanly, so the rejection must come from the PA's own
-      // witness check — a clean ExpectedDeltaProof, never a crash. A witness
-      // scalar is prover-side private data; deserializing it on-chain must
-      // never execute curve arithmetic (the k256 stack-overflow class).
+    it("rejects the delta witness in place of the proof (balance conservation bypass attempt)", async () => {
+      // The fixture's transaction with its delta proof replaced by the
+      // 32-byte delta witness it was signed with (fixture-gen's
+      // witness_delta.json error variant): no 65-byte signature, so pa-evm's
+      // ECDSA.recover refuses it, ECDSAInvalidSignatureLength, before any
+      // curve arithmetic.
       const fx = await loadFixture("witness_delta.json");
       const txWitness = Buffer.from(fx.tx_b64, "base64");
 
       await assertFails(settleViaTxData(txWitness, { newRootMarker: DUMMY_ROOT_MARKER }), {
         program,
-        error: "ExpectedDeltaProof",
+        error: "ECDSAInvalidSignatureLength",
       });
     });
 
@@ -212,7 +211,7 @@ describe("settlement", () => {
       const fakeRouter = Keypair.generate().publicKey;
 
       await assertFails(
-        settleBuilder(payer.publicKey, Buffer.from([0, 1, 2, 3]), [], false)
+        settleBuilder(payer.publicKey, EMPTY_TRANSACTION, [], false)
           .accountsPartial({ verifierRouterProgram: fakeRouter })
           .signers([payer])
           .rpc(),
@@ -291,8 +290,8 @@ describe("settlement", () => {
       await expectSettleError("wrong_root.json", "NonExistingRoot");
     });
 
-    it("rejects AggregationRequired (no aggregation proof)", async () => {
-      await expectSettleError("no_aggregation.json", "AggregationRequired");
+    it("rejects RiscZeroProofTooShort (an aggregation proof shorter than a selector)", async () => {
+      await expectSettleError("short_proof.json", "RiscZeroProofTooShort");
     });
   });
 });

@@ -281,7 +281,7 @@ function settleBudget(heapFrame: boolean) {
 type SettleTarget = { program: Program<any>; verifierEntry: PublicKey; verifierProgram: PublicKey };
 
 /**
- * `settle_from_txdata` with the full CU budget and, unless `heapFrame` is
+ * `execute_from_txdata` with the full CU budget and, unless `heapFrame` is
  * false, the 256 KiB heap frame settlement needs, through `target`: the
  * suite's build and verifier, unless a test settles through another build.
  */
@@ -295,7 +295,7 @@ export function settleFromTxDataBuilder(
   target: SettleTarget = { program, verifierEntry: verifierEntryPda, verifierProgram: VERIFIER.program },
 ) {
   return target.program.methods
-    .settleFromTxdata(uploadId)
+    .executeFromTxdata(uploadId)
     .accountsPartial({
       paState,
       txData,
@@ -312,10 +312,23 @@ export function settleFromTxDataBuilder(
 }
 
 /**
- * `settle` of the inline `payload`, paid by `payer`, with the full CU budget
- * and, unless `heapFrame` is false, the 256 KiB heap frame. Its produced-root
- * marker is the dummy one: every inline settlement the suite sends is one
- * expected to be rejected.
+ * The Borsh encoding of the adapter's `Transaction` of nothing: no actions,
+ * empty proofs, the zero kind tree root. The adapter refuses it, after the
+ * checks of its accounts and its pause.
+ */
+export const EMPTY_TRANSACTION: Buffer = program.coder.types.encode("transaction", {
+  actions: [],
+  deltaProof: Buffer.alloc(0),
+  aggregationProof: Buffer.alloc(0),
+  kindTreeRoot: Array(32).fill(0),
+});
+
+/**
+ * `execute` of the inline `payload`, the Borsh encoding of the adapter's
+ * `Transaction`, paid by `payer`, with the full CU budget and, unless
+ * `heapFrame` is false, the 256 KiB heap frame. Its produced-root marker is
+ * the dummy one: every inline settlement the suite sends is one expected to
+ * be rejected.
  */
 export function settleBuilder(
   payer: PublicKey,
@@ -324,7 +337,7 @@ export function settleBuilder(
   heapFrame = true,
 ) {
   return program.methods
-    .settle(payload)
+    .execute(program.coder.types.decode("transaction", payload))
     .accountsPartial({
       paState,
       payer,
@@ -337,6 +350,22 @@ export function settleBuilder(
     })
     .remainingAccounts(remainingAccounts)
     .preInstructions(settleBudget(heapFrame));
+}
+
+/**
+ * Send `execute` whose argument is `payload` as it is, bytes that need not
+ * encode a `Transaction`, paid and signed by `payer`, with the full CU budget
+ * and the 256 KiB heap frame: what a client that sends malformed calldata
+ * sends.
+ */
+export async function sendRawExecute(
+  payer: Keypair,
+  payload: Buffer,
+  remainingAccounts: AccountMeta[] = [],
+): Promise<string> {
+  const ix = await settleBuilder(payer.publicKey, EMPTY_TRANSACTION, remainingAccounts).instruction();
+  ix.data = Buffer.concat([ix.data.subarray(0, 8), payload]);
+  return provider.sendAndConfirm(new anchor.web3.Transaction().add(...settleBudget(true), ix), [payer]);
 }
 
 type TxDataEntry = { uploadId: anchor.BN; txData: PublicKey; authority: Keypair };

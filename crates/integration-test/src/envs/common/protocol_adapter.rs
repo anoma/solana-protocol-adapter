@@ -178,7 +178,7 @@ impl ProtocolAdapter {
 
         let (rpc, payer) = (&*self.rpc, &*self.payer);
         let settled = match &plan.upload {
-            None => send_planned(rpc, payer, &plan.settle, blockhash).await,
+            None => send_planned(rpc, payer, &plan.execute, blockhash).await,
             Some(upload) => {
                 send_planned(rpc, payer, &upload.init, blockhash)
                     .await
@@ -193,7 +193,7 @@ impl ProtocolAdapter {
                         },
                     ))
                     .await?;
-                    send_planned(rpc, payer, &plan.settle, blockhash).await
+                    send_planned(rpc, payer, &plan.execute, blockhash).await
                 }
                 .await;
                 // The upload is closed whatever the settlement's outcome, so a
@@ -391,7 +391,7 @@ fn planned_instructions(plan: &SettlementPlan) -> Vec<Instruction> {
             .chain(std::iter::once(&upload.close))
     });
     upload
-        .chain(std::iter::once(&plan.settle))
+        .chain(std::iter::once(&plan.execute))
         .flat_map(|transaction| transaction.instructions.iter().cloned())
         .collect()
 }
@@ -425,9 +425,7 @@ fn refusal_for(error: ProtocolAdapterError) -> Option<Refusal> {
         ProtocolAdapterError::ForwarderCallOutputMismatch => {
             Some(Refusal::ExternalCallOutputMismatch)
         }
-        ProtocolAdapterError::ComplianceVkMismatch | ProtocolAdapterError::InvalidProof => {
-            Some(Refusal::InvalidAggregationProof)
-        }
+        ProtocolAdapterError::InvalidProof => Some(Refusal::InvalidAggregationProof),
         ProtocolAdapterError::NullifierPdaMismatch
         | ProtocolAdapterError::RootPdaMismatch
         | ProtocolAdapterError::TxDataExpired
@@ -440,15 +438,15 @@ fn refusal_for(error: ProtocolAdapterError) -> Option<Refusal> {
         | ProtocolAdapterError::InvalidTransactionData
         | ProtocolAdapterError::EmptyTransactionNotAllowed
         | ProtocolAdapterError::VerifierRouterFailed
-        | ProtocolAdapterError::AggregationRequired
         | ProtocolAdapterError::RiscZeroVerifierSelectorMismatch
+        | ProtocolAdapterError::RiscZeroProofTooShort
         | ProtocolAdapterError::InvalidExternalCallBlob
         | ProtocolAdapterError::UnregisteredForwarder
-        | ProtocolAdapterError::DeltaProofVerificationFailed
         | ProtocolAdapterError::DeltaMismatch
-        | ProtocolAdapterError::InvalidDeltaProof
         | ProtocolAdapterError::PointNotOnCurve
-        | ProtocolAdapterError::ExpectedDeltaProof
+        | ProtocolAdapterError::ECDSAInvalidSignature
+        | ProtocolAdapterError::ECDSAInvalidSignatureLength
+        | ProtocolAdapterError::ECDSAInvalidSignatureS
         | ProtocolAdapterError::ZeroKindTreeRootNotAllowed
         | ProtocolAdapterError::Unauthorized
         | ProtocolAdapterError::ExpectedPause
@@ -465,7 +463,8 @@ fn refusal_for(error: ProtocolAdapterError) -> Option<Refusal> {
         | ProtocolAdapterError::LogicRefAlreadyDenied
         | ProtocolAdapterError::OwnableUnauthorizedAccount
         | ProtocolAdapterError::OwnableInvalidOwner
-        | ProtocolAdapterError::InvalidUpgradeBuffer => None,
+        | ProtocolAdapterError::InvalidUpgradeBuffer
+        | ProtocolAdapterError::InvalidInitialization => None,
     }
 }
 
@@ -699,7 +698,7 @@ mod tests {
     }
 
     /// A settlement plan whose transactions carry `preceding` before the
-    /// adapter's `settle`, uploading its input when `uploads`.
+    /// adapter's `execute`, uploading its transaction when `uploads`.
     fn plan(preceding: Instruction, uploads: bool) -> SettlementPlan {
         use anoma_pa_solana_client::settlement::{PlannedTransaction, Upload};
         let adapter = live_adapter();
@@ -709,9 +708,14 @@ mod tests {
             instructions,
             config: Default::default(),
         };
-        let settle = instance.settle_ix(
+        let execute = instance.execute_ix(
             &key,
-            &[1],
+            &anoma_pa_solana_client::generated::protocol_adapter::types::Transaction {
+                actions: vec![],
+                delta_proof: vec![],
+                aggregation_proof: vec![],
+                kind_tree_root: [0; 32],
+            },
             SettlementAccounts {
                 new_root_marker: None,
                 verifier_router_program: key,
@@ -732,7 +736,7 @@ mod tests {
                 )])],
                 close: transaction(vec![instance.txdata_close_ix(&key, &key, 0)]),
             }),
-            settle: transaction(vec![preceding, settle]),
+            execute: transaction(vec![preceding, execute]),
             new_root: None,
         }
     }

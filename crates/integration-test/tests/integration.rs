@@ -152,7 +152,7 @@ async fn a_settlement_that_fits_one_transaction_settles_in_it() -> anyhow::Resul
         .instruction_data(&env.protocol_adapter.program)
         .context("the settlement transaction has no adapter instruction")?;
     anyhow::ensure!(
-        data[..8] == *args::Settle::DISCRIMINATOR,
+        data[..8] == *args::Execute::DISCRIMINATOR,
         "a settlement that fits one transaction is not settled inline"
     );
     Ok(())
@@ -162,11 +162,15 @@ async fn a_settlement_that_fits_one_transaction_settles_in_it() -> anyhow::Resul
 async fn a_settlement_too_large_for_one_transaction_settles_from_an_upload() -> anyhow::Result<()> {
     let mut env = SolanaLocalEnv::setup_bare().await?;
     let tx = prove_actions(&env, &[oversized_passthrough(94)?]).await?;
-    let input = anoma_pa_solana_client::settlement_input::settlement_input(tx.clone().into_arm())?;
+    let input = anoma_pa_solana_client::settlement::encoded(
+        &anoma_pa_solana_client::generated::protocol_adapter::types::Transaction::try_from(
+            tx.clone().into_arm(),
+        )?,
+    );
     anyhow::ensure!(
         input.len() > solana_message::v1::MAX_TRANSACTION_SIZE,
-        "the settlement input is {} bytes, which one transaction carries: the test needs a \
-         larger settlement",
+        "the adapter's transaction is {} bytes, which one transaction carries: the test needs \
+         a larger settlement",
         input.len()
     );
     let executed = env.protocol_adapter.settled(tx).await?;
@@ -175,7 +179,7 @@ async fn a_settlement_too_large_for_one_transaction_settles_from_an_upload() -> 
         .instruction_data(&env.protocol_adapter.program)
         .context("the settlement transaction has no adapter instruction")?;
     anyhow::ensure!(
-        data[..8] == *args::SettleFromTxdata::DISCRIMINATOR,
+        data[..8] == *args::ExecuteFromTxdata::DISCRIMINATOR,
         "a settlement too large for one transaction is not settled from an upload"
     );
     // The upload is closed after the settlement.

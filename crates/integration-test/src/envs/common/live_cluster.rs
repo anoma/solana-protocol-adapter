@@ -16,8 +16,11 @@ use surfpool_sdk::Pubkey;
 /// settlement's, its upload's, and the reads. Every other instruction of the
 /// adapter is refused.
 const ADAPTER_INSTRUCTIONS: [(&str, &[u8]); 11] = [
-    ("settle", args::Settle::DISCRIMINATOR),
-    ("settle_from_txdata", args::SettleFromTxdata::DISCRIMINATOR),
+    ("execute", args::Execute::DISCRIMINATOR),
+    (
+        "execute_from_txdata",
+        args::ExecuteFromTxdata::DISCRIMINATOR,
+    ),
     ("txdata_init", args::TxdataInit::DISCRIMINATOR),
     ("txdata_write", args::TxdataWrite::DISCRIMINATOR),
     ("txdata_extend", args::TxdataExtend::DISCRIMINATOR),
@@ -226,6 +229,17 @@ mod tests {
             selector: [1; 4],
         };
 
+    /// A transaction of nothing, to build an `execute` instruction with.
+    fn empty_transaction() -> anoma_pa_solana_client::generated::protocol_adapter::types::Transaction
+    {
+        anoma_pa_solana_client::generated::protocol_adapter::types::Transaction {
+            actions: vec![],
+            delta_proof: vec![],
+            aggregation_proof: vec![],
+            kind_tree_root: [0; 32],
+        }
+    }
+
     fn refused(cluster: &LiveCluster, ix: Instruction, expected: &str) {
         let error = format!("{:#}", cluster.check(&[ix]).expect_err(expected));
         println!("{error}");
@@ -337,8 +351,8 @@ mod tests {
             remaining_accounts: vec![],
         };
         let mut sent = vec![
-            instance.settle_ix(&KEY, &[1], accounts()),
-            instance.settle_from_txdata_ix(&KEY, 0, accounts()),
+            instance.execute_ix(&KEY, &empty_transaction(), accounts()),
+            instance.execute_from_txdata_ix(&KEY, 0, accounts()),
             instance.txdata_init_ix(&KEY, 0, 1, 2),
             instance.txdata_write_ix(&KEY, 0, 0, &[1]),
             instance.txdata_extend_ix(&KEY, 0, 3),

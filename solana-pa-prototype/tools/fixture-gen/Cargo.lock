@@ -434,9 +434,9 @@ dependencies = [
 [[package]]
 name = "anoma-pa-solana-client"
 version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce8241de52afd6e3d494ed7b872c13781b25709f2e7a0f8857fad27f8657a552"
+source = "git+https://github.com/anoma/anoma-pa-solana-client?rev=6b2a2be738e2334b768e5686d2bfdadebc136028#6b2a2be738e2334b768e5686d2bfdadebc136028"
 dependencies = [
+ "anchor-lang",
  "anoma-rm-risc0",
  "bincode",
  "heck 0.5.0",
@@ -444,6 +444,11 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "solana-cluster-type",
+ "solana-instruction 3.5.1",
+ "solana-message",
+ "solana-pubkey 3.0.0",
+ "solana-sdk-ids",
 ]
 
 [[package]]
@@ -4170,6 +4175,7 @@ dependencies = [
  "hex-literal 1.1.0",
  "serde",
  "sha2-const-stable",
+ "solana-secp256k1-recover",
  "solana-sha256-hasher",
 ]
 
@@ -5522,6 +5528,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "solana-cluster-type"
+version = "3.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e19452bacf40a757f595819b45a9d79629eb70882f6ff4069be0e57f92d81989"
+dependencies = [
+ "solana-hash",
+]
+
+[[package]]
 name = "solana-cpi"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5627,6 +5642,7 @@ dependencies = [
  "five8",
  "serde",
  "serde_derive",
+ "solana-sanitize",
 ]
 
 [[package]]
@@ -5730,6 +5746,20 @@ dependencies = [
  "solana-pubkey 4.4.0",
  "solana-sdk-ids",
  "solana-system-interface 3.3.0",
+]
+
+[[package]]
+name = "solana-message"
+version = "4.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef4b58f6d685adebefc945f28cf051cf3c11e295233e6dd3adfc0a71c3c6fb76"
+dependencies = [
+ "solana-address 2.8.0",
+ "solana-hash",
+ "solana-instruction 3.5.1",
+ "solana-sanitize",
+ "solana-sdk-ids",
+ "solana-transaction-error",
 ]
 
 [[package]]
@@ -6025,6 +6055,16 @@ checksum = "17358d1e9a13e5b9c2264d301102126cf11a47fd394cdf3dec174fe7bc96e1de"
 dependencies = [
  "solana-address 2.8.0",
  "solana-sdk-ids",
+]
+
+[[package]]
+name = "solana-transaction-error"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8a37cf28c58b03878d38c38411f0414d3a99a9e3b7e5ebb0f83f3317b2796d18"
+dependencies = [
+ "solana-instruction-error",
+ "solana-sanitize",
 ]
 
 [[package]]

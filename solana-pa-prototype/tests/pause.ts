@@ -14,6 +14,7 @@ import {
   provider,
   cpiEventsOf,
   DUMMY_ROOT_MARKER,
+  EMPTY_TRANSACTION,
   settleBuilder,
   settleFromTxDataBuilder,
   verifierEntryPda,
@@ -67,7 +68,7 @@ describe("protocol-adapter (pause) @localnet", () => {
     const payer = await funder.fresh(2);
     // The paused check fires before deserialization, so any payload suffices.
     await assertFails(
-      settleBuilder(payer.publicKey, Buffer.from([0, 1, 2, 3]), [], false)
+      settleBuilder(payer.publicKey, EMPTY_TRANSACTION, [], false)
         .signers([payer])
         .rpc(),
       { program, error: "EnforcedPause" },

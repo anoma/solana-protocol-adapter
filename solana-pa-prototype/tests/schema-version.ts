@@ -21,6 +21,7 @@ import {
   deriveNullifierAccounts,
   buildSettleRemainingAccounts,
   setExpiryBounds,
+  EMPTY_TRANSACTION,
   settleBuilder,
   settleFromTxDataBuilder,
   pauseAsOwner,
@@ -130,18 +131,18 @@ describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
         run: () => denyLogicRefs(program, provider.wallet.publicKey, [{ logicRef: randomRef(), consumed: true }]).rpc(),
       },
       {
-        name: "settle",
+        name: "execute",
         run: async () => {
-          // Tiny payload on purpose: the guard fires during account validation,
-          // before the payload is parsed, and a real fixture exceeds the
-          // transaction size limit when passed inline.
-          const payload = Buffer.from([0, 1, 2, 3]);
+          // The transaction of nothing on purpose: the guard fires during
+          // account validation, before the transaction is processed, and a
+          // real fixture exceeds the transaction size limit when passed
+          // inline.
           const payer = await funder.fresh(2);
-          return settleBuilder(payer.publicKey, payload).signers([payer]).rpc();
+          return settleBuilder(payer.publicKey, EMPTY_TRANSACTION).signers([payer]).rpc();
         },
       },
       {
-        name: "settle_from_txdata",
+        name: "execute_from_txdata",
         run: () =>
           settleFromTxDataBuilder(
             settleAuthority.publicKey,

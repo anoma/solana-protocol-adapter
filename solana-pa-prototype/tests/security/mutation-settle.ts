@@ -2,7 +2,7 @@
  * Security mutation tests: submit crafted/mutated transactions to an
  * initialized adapter and verify each is rejected by the check that owns
  * that malformation. Payloads that fit a transaction go inline through
- * `settle`; the full-size ones go through a TxData upload.
+ * `execute`; the full-size ones go through a TxData upload.
  */
 import { AccountMeta, Keypair } from "@solana/web3.js";
 import { loadFixture } from "../utils/fixtures";
@@ -14,7 +14,7 @@ import {
   deriveNullifierAccounts,
   fixture,
   program,
-  settleBuilder,
+  sendRawExecute,
   useAdapterSuite,
 } from "../utils/adapterSuite";
 
@@ -29,26 +29,27 @@ describe("Security: mutation-based settle tests", () => {
   const validTx = Buffer.from(fixture.tx_b64, "base64");
   const nullifierAccounts = deriveNullifierAccounts(fixture.consumed_nullifiers_b64);
 
-  /** Submit `payload` inline via `settle`. */
+  /** Submit `payload` inline as `execute`'s argument, as it is. */
   async function settleInline(payload: Buffer, remainingAccounts: AccountMeta[] = []): Promise<string> {
-    const payer = await funder.fresh(2);
-    return settleBuilder(payer.publicKey, payload, remainingAccounts).signers([payer]).rpc();
+    return sendRawExecute(await funder.fresh(2), payload, remainingAccounts);
   }
 
-  /** Upload `payload` to TxData and settle it: full-size payloads exceed an inline `settle`. */
+  /** Upload `payload` to TxData and settle it: full-size payloads exceed an inline `execute`. */
   const settleUploaded = (payload: Buffer, remainingAccounts: AccountMeta[]) =>
     settleFixtureViaTxData(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER });
 
   // --- Empty / truncated payloads ---
 
+  // Inline, Anchor decodes `execute`'s argument before anything else, as
+  // pa-evm's calldata is decoded before `execute` runs.
   it("rejects empty payload", () =>
-    assertFails(settleInline(Buffer.alloc(0)), { program, error: "InvalidTransactionData" }));
+    assertFails(settleInline(Buffer.alloc(0)), { program, error: "InstructionDidNotDeserialize" }));
 
   it("rejects single-byte payload", () =>
-    assertFails(settleInline(Buffer.from([0x00])), { program, error: "InvalidTransactionData" }));
+    assertFails(settleInline(Buffer.from([0x00])), { program, error: "InstructionDidNotDeserialize" }));
 
   it("rejects truncated valid transaction", () =>
-    assertFails(settleInline(truncate(validTx, 64)), { program, error: "InvalidTransactionData" }));
+    assertFails(settleInline(truncate(validTx, 64)), { program, error: "InstructionDidNotDeserialize" }));
 
   // --- Zero-action transaction (SEC-006 regression) ---
 
