@@ -83,6 +83,207 @@
       ]
     },
     {
+      "name": "execute",
+      "docs": [
+        "pa-evm's `execute(transaction)`: verify the transaction's proofs,",
+        "record its nullifiers and commitments, run its forwarder calls."
+      ],
+      "discriminator": [
+        130,
+        221,
+        242,
+        154,
+        13,
+        193,
+        189,
+        29
+      ],
+      "accounts": [
+        {
+          "name": "pa_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "new_root_marker",
+          "docs": [
+            "Cannot use a seeds constraint: the address depends on the resulting root,",
+            "which is only known after commitments are appended. Absent when the",
+            "settlement creates nothing and so produces no root."
+          ],
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "verifier_router_program",
+          "address": "BetEAE4npinksQBxvqUN1KkCVjYFJywWao45MSWtp5yg"
+        },
+        {
+          "name": "router"
+        },
+        {
+          "name": "verifier_entry"
+        },
+        {
+          "name": "verifier_program"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "transaction",
+          "type": {
+            "defined": {
+              "name": "Transaction"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "execute_from_txdata",
+      "docs": [
+        "Execute settlement from a TxData account."
+      ],
+      "discriminator": [
+        253,
+        218,
+        246,
+        214,
+        186,
+        228,
+        211,
+        20
+      ],
+      "accounts": [
+        {
+          "name": "pa_state",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "tx_data",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  120,
+                  95,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "authority"
+              },
+              {
+                "kind": "arg",
+                "path": "upload_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "tx_data"
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "new_root_marker",
+          "docs": [
+            "Cannot use a seeds constraint: the address depends on the resulting root,",
+            "which is only known after commitments are appended. Absent when the",
+            "settlement creates nothing and so produces no root."
+          ],
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "verifier_router_program",
+          "address": "BetEAE4npinksQBxvqUN1KkCVjYFJywWao45MSWtp5yg"
+        },
+        {
+          "name": "router"
+        },
+        {
+          "name": "verifier_entry"
+        },
+        {
+          "name": "verifier_program"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "upload_id",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "initialize",
       "docs": [
         "Initialize a new PAState account, owned by `initial_owner`.",
@@ -344,7 +545,7 @@
       "docs": [
         "Pause settlement. Mirrors pa-evm's `pause()`: owner-only, refused",
         "while already paused (`EnforcedPause`), announced with `Paused`.",
-        "While paused, `settle` and `settle_from_txdata` refuse every",
+        "While paused, `execute` and `execute_from_txdata` refuse every",
         "transaction; nothing else is gated.",
         "",
         "A permanent shutdown is a pause followed by `renounce_ownership`, as",
@@ -647,202 +848,6 @@
               32
             ]
           }
-        }
-      ]
-    },
-    {
-      "name": "settle",
-      "docs": [
-        "Settle a transaction: verify proofs, update commitment tree, mark nullifiers."
-      ],
-      "discriminator": [
-        175,
-        42,
-        185,
-        87,
-        144,
-        131,
-        102,
-        212
-      ],
-      "accounts": [
-        {
-          "name": "pa_state",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  97,
-                  95,
-                  115,
-                  116,
-                  97,
-                  116,
-                  101
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "payer",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        },
-        {
-          "name": "new_root_marker",
-          "docs": [
-            "Cannot use a seeds constraint: the address depends on the resulting root,",
-            "which is only known after commitments are appended. Absent when the",
-            "settlement creates nothing and so produces no root."
-          ],
-          "writable": true,
-          "optional": true
-        },
-        {
-          "name": "verifier_router_program",
-          "address": "BetEAE4npinksQBxvqUN1KkCVjYFJywWao45MSWtp5yg"
-        },
-        {
-          "name": "router"
-        },
-        {
-          "name": "verifier_entry"
-        },
-        {
-          "name": "verifier_program"
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
-        }
-      ],
-      "args": [
-        {
-          "name": "transaction_data",
-          "type": "bytes"
-        }
-      ]
-    },
-    {
-      "name": "settle_from_txdata",
-      "docs": [
-        "Execute settlement from a TxData account."
-      ],
-      "discriminator": [
-        141,
-        97,
-        29,
-        108,
-        240,
-        251,
-        12,
-        188
-      ],
-      "accounts": [
-        {
-          "name": "pa_state",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  112,
-                  97,
-                  95,
-                  115,
-                  116,
-                  97,
-                  116,
-                  101
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "tx_data",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  116,
-                  120,
-                  95,
-                  100,
-                  97,
-                  116,
-                  97
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "authority"
-              },
-              {
-                "kind": "arg",
-                "path": "upload_id"
-              }
-            ]
-          }
-        },
-        {
-          "name": "authority",
-          "writable": true,
-          "signer": true,
-          "relations": [
-            "tx_data"
-          ]
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        },
-        {
-          "name": "new_root_marker",
-          "docs": [
-            "Cannot use a seeds constraint: the address depends on the resulting root,",
-            "which is only known after commitments are appended. Absent when the",
-            "settlement creates nothing and so produces no root."
-          ],
-          "writable": true,
-          "optional": true
-        },
-        {
-          "name": "verifier_router_program",
-          "address": "BetEAE4npinksQBxvqUN1KkCVjYFJywWao45MSWtp5yg"
-        },
-        {
-          "name": "router"
-        },
-        {
-          "name": "verifier_entry"
-        },
-        {
-          "name": "verifier_program"
-        },
-        {
-          "name": "event_authority"
-        },
-        {
-          "name": "program"
-        }
-      ],
-      "args": [
-        {
-          "name": "upload_id",
-          "type": "u64"
         }
       ]
     },
@@ -1837,171 +1842,196 @@
     },
     {
       "code": 6015,
-      "name": "AggregationRequired",
-      "msg": "Aggregation required: non-aggregated proofs not enabled"
-    },
-    {
-      "code": 6016,
       "name": "RiscZeroVerifierSelectorMismatch",
       "msg": "Proof selector does not match expected selector"
     },
     {
-      "code": 6017,
+      "code": 6016,
       "name": "RiscZeroProofTooShort",
       "msg": "The aggregation proof is shorter than a RISC Zero verifier selector"
     },
     {
-      "code": 6018,
+      "code": 6017,
       "name": "InvalidExternalCallBlob",
       "msg": "Invalid external call blob encoding"
     },
     {
-      "code": 6019,
+      "code": 6018,
       "name": "UnregisteredForwarder",
       "msg": "Forwarder account does not match the program the external call names"
     },
     {
-      "code": 6020,
+      "code": 6019,
       "name": "ForwarderCallOutputMismatch",
       "msg": "External call output verification failed"
     },
     {
-      "code": 6021,
-      "name": "DeltaProofVerificationFailed",
-      "msg": "Delta proof verification failed"
-    },
-    {
-      "code": 6022,
+      "code": 6020,
       "name": "DeltaMismatch",
       "msg": "Delta mismatch: transaction is not balanced"
     },
     {
-      "code": 6023,
-      "name": "InvalidDeltaProof",
-      "msg": "Invalid delta proof format"
-    },
-    {
-      "code": 6024,
+      "code": 6021,
       "name": "PointNotOnCurve",
       "msg": "Delta point not on secp256k1 curve"
     },
     {
+      "code": 6022,
+      "name": "ECDSAInvalidSignature",
+      "msg": "The delta proof is no ECDSA signature a key is recovered from"
+    },
+    {
+      "code": 6023,
+      "name": "ECDSAInvalidSignatureLength",
+      "msg": "The delta proof is not a 65-byte ECDSA signature"
+    },
+    {
+      "code": 6024,
+      "name": "ECDSAInvalidSignatureS",
+      "msg": "The delta proof's s is above half the secp256k1 group order"
+    },
+    {
       "code": 6025,
-      "name": "ExpectedDeltaProof",
-      "msg": "Expected delta proof, got witness"
-    },
-    {
-      "code": 6026,
-      "name": "ComplianceVkMismatch",
-      "msg": "Aggregation instance compliance VK does not match the compliance circuit VK"
-    },
-    {
-      "code": 6027,
       "name": "UnacceptedKindTreeRoot",
       "msg": "The transaction's kind tree root is neither the stored one nor the empty kind tree's"
     },
     {
-      "code": 6028,
+      "code": 6026,
       "name": "ZeroKindTreeRootNotAllowed",
       "msg": "Zero kind tree root not allowed"
     },
     {
-      "code": 6029,
+      "code": 6027,
       "name": "Unauthorized",
       "msg": "Unauthorized: the signer does not hold the authority this instruction requires"
     },
     {
-      "code": 6030,
+      "code": 6028,
       "name": "EnforcedPause",
       "msg": "The protocol adapter is paused"
     },
     {
-      "code": 6031,
+      "code": 6029,
       "name": "ExpectedPause",
       "msg": "The protocol adapter is not paused"
     },
     {
-      "code": 6032,
+      "code": 6030,
       "name": "RiscZeroVerifierPaused",
       "msg": "The RISC Zero verifier for this deployment's selector is paused"
     },
     {
-      "code": 6033,
+      "code": 6031,
       "name": "InvalidVerifierEntry",
       "msg": "Account is not the verifier router's entry for this deployment's selector"
     },
     {
-      "code": 6034,
+      "code": 6032,
       "name": "TreeMaxDepthReached",
       "msg": "Commitment tree is full (2^32 leaves)"
     },
     {
-      "code": 6035,
+      "code": 6033,
       "name": "InvalidMarker",
       "msg": "Account is not owned by this program"
     },
     {
-      "code": 6036,
+      "code": 6034,
       "name": "MarkerUnexpectedOwner",
       "msg": "Marker address is held by an unexpected owner"
     },
     {
-      "code": 6037,
+      "code": 6035,
       "name": "MarkerUnexpectedData",
       "msg": "Marker address already contains data"
     },
     {
-      "code": 6038,
+      "code": 6036,
       "name": "PreExistingRoot",
       "msg": "The commitment tree root is already stored"
     },
     {
-      "code": 6039,
+      "code": 6037,
       "name": "UnsupportedStateSchema",
       "msg": "PAState schema version is not the one this program binary reads; migrate the account first"
     },
     {
-      "code": 6040,
+      "code": 6038,
       "name": "NotPreviousSchema",
       "msg": "PAState is not a state account in the previous schema version"
     },
     {
-      "code": 6041,
+      "code": 6039,
       "name": "ZeroLogicRefNotAllowed",
       "msg": "Zero logic ref not allowed"
     },
     {
-      "code": 6042,
+      "code": 6040,
       "name": "LogicRefAlreadyDenied",
       "msg": "Logic ref is already on that denylist"
     },
     {
-      "code": 6043,
+      "code": 6041,
       "name": "ResourceWithDeniedLogicRef",
       "msg": "A resource's logic ref is on the denylist for its side"
     },
     {
-      "code": 6044,
+      "code": 6042,
       "name": "OwnableUnauthorizedAccount",
       "msg": "The signer is not the adapter's owner"
     },
     {
-      "code": 6045,
+      "code": 6043,
       "name": "OwnableInvalidOwner",
       "msg": "The zero key cannot be the owner"
     },
     {
-      "code": 6046,
+      "code": 6044,
       "name": "InvalidUpgradeBuffer",
       "msg": "Buffer is not a loader buffer holding a program"
     },
     {
-      "code": 6047,
+      "code": 6045,
       "name": "InvalidInitialization",
       "msg": "The protocol adapter is already initialized"
     }
   ],
   "types": [
+    {
+      "name": "Action",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "resources",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "ResourceInstance"
+                }
+              }
+            }
+          },
+          {
+            "name": "unit_delta",
+            "type": {
+              "defined": {
+                "name": "Delta"
+              }
+            }
+          },
+          {
+            "name": "action_tree_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
     {
       "name": "ActionExecuted",
       "docs": [
@@ -2070,6 +2100,54 @@
       }
     },
     {
+      "name": "AppData",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "resource_payload",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "ExpirableBlob"
+                }
+              }
+            }
+          },
+          {
+            "name": "discovery_payload",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "ExpirableBlob"
+                }
+              }
+            }
+          },
+          {
+            "name": "external_payload",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "ExpirableBlob"
+                }
+              }
+            }
+          },
+          {
+            "name": "application_payload",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "ExpirableBlob"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "ApplicationPayload",
       "docs": [
         "Mirrors pa-evm: `event ApplicationPayload(bytes32 indexed tag, uint256",
@@ -2125,6 +2203,47 @@
       }
     },
     {
+      "name": "DeletionCriterion",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Immediately"
+          },
+          {
+            "name": "Never"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Delta",
+      "docs": [
+        "A secp256k1 point, its coordinates as integers."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "defined": {
+                "name": "U256"
+              }
+            }
+          },
+          {
+            "name": "y",
+            "type": {
+              "defined": {
+                "name": "U256"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "DeniedLogicRef",
       "docs": [
         "A logic ref to add to a denylist, as pa-evm's `DeniedLogicRef`:",
@@ -2173,6 +2292,26 @@
             "type": {
               "defined": {
                 "name": "U256"
+              }
+            }
+          },
+          {
+            "name": "blob",
+            "type": "bytes"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ExpirableBlob",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "deletion_criterion",
+            "type": {
+              "defined": {
+                "name": "DeletionCriterion"
               }
             }
           },
@@ -2485,6 +2624,59 @@
       }
     },
     {
+      "name": "ResourceInstance",
+      "docs": [
+        "A consumed resource's `tag` is its nullifier, a created one's its",
+        "commitment. Only a consumed resource names the commitment tree root its",
+        "proof was made against; a created one's is zero, as pa-evm's bindings",
+        "convert it."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "consumed",
+            "type": "bool"
+          },
+          {
+            "name": "tag",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "logic_ref",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "commitment_tree_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "app_data",
+            "type": {
+              "defined": {
+                "name": "AppData"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "ResourcePayload",
       "docs": [
         "Mirrors pa-evm: `event ResourcePayload(bytes32 indexed tag, uint256 index,",
@@ -2513,6 +2705,41 @@
           {
             "name": "blob",
             "type": "bytes"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Transaction",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "actions",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "Action"
+                }
+              }
+            }
+          },
+          {
+            "name": "delta_proof",
+            "type": "bytes"
+          },
+          {
+            "name": "aggregation_proof",
+            "type": "bytes"
+          },
+          {
+            "name": "kind_tree_root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           }
         ]
       }

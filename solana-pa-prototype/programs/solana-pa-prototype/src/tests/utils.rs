@@ -73,13 +73,16 @@ pub(crate) use assert_anchor_err;
 
 use crate::merkle::EMPTY_TREE_ROOT_INITIAL;
 use crate::state::{PAStateAccount, EMPTY_KIND_TREE_ROOT};
+use crate::transaction::{
+    Action, AppData, DeletionCriterion, Delta, ExpirableBlob, ResourceInstance, Transaction,
+};
 use crate::verifier_router::types::{Proof, Seal};
+use crate::U256;
 use arm_core::aggregation_instance::{
     ActionAggregated, AggregationInstance, AggregationResourceInstance,
 };
-use arm_core::delta_proof::DeltaProof;
-use arm_core::logic_instance::AppData;
-use arm_core::transaction::{Aggregation, Delta, Transaction};
+use arm_core::logic_instance;
+use arm_core::utils::words_to_bytes;
 use arm_core::Digest;
 
 /// A consumed resource with nullifier `[tag; 32]` and logic ref
@@ -89,7 +92,7 @@ pub fn consumed(tag: u8) -> AggregationResourceInstance {
         nullifier: Digest::from_bytes([tag; 32]),
         logic_ref: Digest::from_bytes([tag + 100; 32]),
         commitment_tree_root: EMPTY_TREE_ROOT_INITIAL,
-        app_data: AppData::default(),
+        app_data: logic_instance::AppData::default(),
     }
 }
 
@@ -99,7 +102,7 @@ pub fn created(tag: u8) -> AggregationResourceInstance {
     AggregationResourceInstance::Created {
         commitment: Digest::from_bytes([tag; 32]),
         logic_ref: Digest::from_bytes([tag + 100; 32]),
-        app_data: AppData::default(),
+        app_data: logic_instance::AppData::default(),
     }
 }
 
@@ -118,31 +121,58 @@ pub fn minimal_instance() -> AggregationInstance {
     }
 }
 
-/// A wire-valid but cryptographically meaningless delta proof: r = s = 1
-/// (in range and low-s), recovery id 0. All-zero components would be
-/// rejected by `DeltaProof`'s deserializer, so fixtures cannot use them.
-pub fn dummy_delta_proof() -> DeltaProof {
-    let mut signature = [0u8; 64];
-    signature[31] = 1; // r = 1
-    signature[63] = 1; // s = 1
-    DeltaProof {
-        signature,
-        recovery_id: 0,
-    }
-}
-
-/// A minimal instance as an aggregated wire transaction: no base actions, a
-/// structurally valid (but cryptographically meaningless) delta proof, and a
-/// fake seal as the aggregation proof bytes.
-pub fn create_minimal_transaction() -> Transaction {
+/// `instance` as pa-evm's bindings convert an aggregated transaction
+/// (`conversion`): a created resource's commitment tree root is zero, a
+/// delta coordinate is the big-endian integer of its words' bytes, a blob is
+/// its words' bytes. The delta proof is 65 bytes of no signature, the
+/// aggregation proof the fake seal.
+pub fn typed_transaction(instance: &AggregationInstance) -> Transaction {
+    let blob = |blob: &logic_instance::ExpirableBlob| ExpirableBlob {
+        deletion_criterion: match blob.deletion_criterion {
+            0 => DeletionCriterion::Immediately,
+            _ => DeletionCriterion::Never,
+        },
+        blob: words_to_bytes(&blob.blob).to_vec(),
+    };
+    let app_data = |app_data: &logic_instance::AppData| AppData {
+        resource_payload: app_data.resource_payload.iter().map(blob).collect(),
+        discovery_payload: app_data.discovery_payload.iter().map(blob).collect(),
+        external_payload: app_data.external_payload.iter().map(blob).collect(),
+        application_payload: app_data.application_payload.iter().map(blob).collect(),
+    };
+    let coordinate = |words: &[u32; 8]| {
+        let mut little_endian: [u8; 32] = words_to_bytes(words).try_into().unwrap();
+        little_endian.reverse();
+        U256(little_endian)
+    };
     Transaction {
-        actions: None,
-        delta_proof: Delta::Proof(dummy_delta_proof()),
-        expected_balance: None,
-        aggregation: Some(Aggregation {
-            proof: fake_aggregation_proof_bytes(),
-            instance: minimal_instance(),
-        }),
+        actions: instance
+            .actions
+            .iter()
+            .map(|action| Action {
+                resources: action
+                    .resource_instances
+                    .iter()
+                    .map(|resource| ResourceInstance {
+                        consumed: resource.is_consumed(),
+                        tag: resource.tag().into(),
+                        logic_ref: resource.logic_ref().into(),
+                        commitment_tree_root: resource
+                            .commitment_tree_root()
+                            .map_or([0; 32], Into::into),
+                        app_data: app_data(resource.app_data()),
+                    })
+                    .collect(),
+                unit_delta: Delta {
+                    x: coordinate(&action.delta_x),
+                    y: coordinate(&action.delta_y),
+                },
+                action_tree_root: action.action_tree_root.into(),
+            })
+            .collect(),
+        delta_proof: vec![0; 65],
+        aggregation_proof: fake_aggregation_proof_bytes(),
+        kind_tree_root: instance.kind_tree_root.into(),
     }
 }
 

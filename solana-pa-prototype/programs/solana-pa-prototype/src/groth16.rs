@@ -3,8 +3,8 @@
 
 use crate::error::PAError;
 use crate::verifier_router::types::Seal;
+use arm_core::aggregation_instance::AggregationInstance;
 use arm_core::constants::BATCH_AGGREGATION_VK;
-use arm_core::transaction::Aggregation;
 
 use anchor_lang::prelude::AnchorDeserialize;
 use ark_bn254::{Fq, G1Affine};
@@ -66,16 +66,18 @@ pub fn check_selector(proof: &[u8], expected_selector: [u8; 4]) -> Result<(), PA
 /// Prepare proof data for verification.
 /// Extracts the seal, negates pi_a, computes the journal digest from the
 /// aggregation instance, and selects the image ID.
-pub fn prepare_proof_for_verification(aggregation: &Aggregation) -> Result<PreparedProof, PAError> {
-    let mut seal: Seal =
-        Seal::try_from_slice(&aggregation.proof).map_err(|_| PAError::InvalidProof)?;
+pub fn prepare_proof_for_verification(
+    proof: &[u8],
+    instance: &AggregationInstance,
+) -> Result<PreparedProof, PAError> {
+    let mut seal: Seal = Seal::try_from_slice(proof).map_err(|_| PAError::InvalidProof)?;
 
     // The RISC Zero Groth16 verifier expects pi_a to be negated (on BN254 G1).
     seal.proof.pi_a = negate_g1(&seal.proof.pi_a)?;
 
     // The journal bytes are re-derived from the typed instance, so every field
     // the settlement acts on is bound by the proof.
-    let journal_digest = arm_solana::journal::aggregation_journal_digest(&aggregation.instance);
+    let journal_digest = arm_solana::journal::aggregation_journal_digest(instance);
     Ok(PreparedProof {
         seal,
         image_id: BATCH_AGGREGATION_VK.into(),

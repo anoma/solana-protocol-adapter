@@ -4,19 +4,29 @@ use crate::groth16::{
 };
 use crate::tests::utils::{fake_aggregation_proof_bytes, minimal_instance, FAKE_SELECTOR};
 use arm_core::constants::BATCH_AGGREGATION_VK;
-use arm_core::transaction::Aggregation;
 use hex_literal::hex;
 
-fn fake_aggregation() -> Aggregation {
-    Aggregation {
+/// The fake seal and the minimal instance.
+#[derive(Clone)]
+struct FakeAggregation {
+    proof: Vec<u8>,
+    instance: arm_core::aggregation_instance::AggregationInstance,
+}
+
+fn fake_aggregation() -> FakeAggregation {
+    FakeAggregation {
         proof: fake_aggregation_proof_bytes(),
         instance: minimal_instance(),
     }
 }
 
+fn prepare(aggregation: &FakeAggregation) -> Result<crate::groth16::PreparedProof, PAError> {
+    prepare_proof_for_verification(&aggregation.proof, &aggregation.instance)
+}
+
 #[test]
 fn test_prepare_proof_accepts_batch_discriminant() {
-    let prepared = prepare_proof_for_verification(&fake_aggregation()).unwrap();
+    let prepared = prepare(&fake_aggregation()).unwrap();
     let expected: [u8; 32] = BATCH_AGGREGATION_VK.into();
     assert_eq!(prepared.image_id, expected);
 }
@@ -25,12 +35,12 @@ fn test_prepare_proof_accepts_batch_discriminant() {
 fn test_prepare_proof_invalid_bytes() {
     let mut aggregation = fake_aggregation();
     aggregation.proof = vec![0xFF, 0xFF, 0xFF];
-    assert!(prepare_proof_for_verification(&aggregation).is_err());
+    assert!(prepare(&aggregation).is_err());
 }
 
 #[test]
 fn test_selector_extraction_from_aggregation_proof() {
-    let prepared = prepare_proof_for_verification(&fake_aggregation()).unwrap();
+    let prepared = prepare(&fake_aggregation()).unwrap();
     assert_eq!(
         prepared.seal.selector, FAKE_SELECTOR,
         "Selector should be extracted correctly"
@@ -68,11 +78,11 @@ fn the_selector_check_rejects_a_proof_shorter_than_a_selector() {
 #[test]
 fn test_journal_digest_binds_instance() {
     let aggregation = fake_aggregation();
-    let prepared = prepare_proof_for_verification(&aggregation).unwrap();
+    let prepared = prepare(&aggregation).unwrap();
 
     let mut mutated = aggregation.clone();
     mutated.instance.actions[0].action_tree_root = arm_core::Digest::from_bytes([0xEE; 32]);
-    let prepared_mutated = prepare_proof_for_verification(&mutated).unwrap();
+    let prepared_mutated = prepare(&mutated).unwrap();
 
     assert_ne!(
         prepared.journal_digest, prepared_mutated.journal_digest,
