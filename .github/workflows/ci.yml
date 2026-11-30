@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, anthony/arm-v2-port]
+    branches: [main]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
