@@ -51,6 +51,10 @@ pub enum PAError {
     AggregationRequired,
     #[msg("Proof selector does not match expected selector")]
     RiscZeroVerifierSelectorMismatch,
+    /// pa-evm's `RiscZeroProofTooShort`: the proof is shorter than the four
+    /// bytes of a selector.
+    #[msg("The aggregation proof is shorter than a RISC Zero verifier selector")]
+    RiscZeroProofTooShort,
 
     // External call errors
     #[msg("Invalid external call blob encoding")]

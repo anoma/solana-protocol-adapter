@@ -56,7 +56,11 @@ fn the_selector_check_rejects_another_selector() {
 #[test]
 fn the_selector_check_rejects_a_proof_shorter_than_a_selector() {
     let result = check_selector(&FAKE_SELECTOR[..3], FAKE_SELECTOR);
-    assert!(matches!(result, Err(PAError::InvalidProof)), "{result:?}");
+    // pa-evm's `require(proof.length >= 4, RiscZeroProofTooShort())`.
+    assert!(
+        matches!(result, Err(PAError::RiscZeroProofTooShort)),
+        "{result:?}"
+    );
 }
 
 /// The journal digest must be the sha256 of the instance's journal encoding,

@@ -56,7 +56,7 @@ pub const fn is_zero(bytes: &[u8]) -> bool {
 /// pa-evm's `_checkSelector`: the proof's selector, its first four bytes,
 /// must be the one this build verifies with (`RISC_ZERO_VERIFIER_SELECTOR`).
 pub fn check_selector(proof: &[u8], expected_selector: [u8; 4]) -> Result<(), PAError> {
-    let selector = proof.get(..4).ok_or(PAError::InvalidProof)?;
+    let selector = proof.get(..4).ok_or(PAError::RiscZeroProofTooShort)?;
     if selector != expected_selector {
         return Err(PAError::RiscZeroVerifierSelectorMismatch);
     }
