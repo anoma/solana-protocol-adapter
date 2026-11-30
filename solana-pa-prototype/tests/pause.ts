@@ -67,12 +67,10 @@ describe("protocol-adapter (pause) @localnet", () => {
   it("rejects settle while paused", async () => {
     const payer = await funder.fresh(2);
     // The paused check fires before deserialization, so any payload suffices.
-    await assertFails(
-      settleBuilder(payer.publicKey, EMPTY_TRANSACTION, [], false)
-        .signers([payer])
-        .rpc(),
-      { program, error: "EnforcedPause" },
-    );
+    await assertFails(settleBuilder(payer.publicKey, EMPTY_TRANSACTION, [], false).signers([payer]).rpc(), {
+      program,
+      error: "EnforcedPause",
+    });
   });
 
   it("rejects settle_from_txdata while paused", async () => {

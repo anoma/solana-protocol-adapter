@@ -96,14 +96,21 @@ describe("settlement", () => {
       // 32-byte delta witness it was signed with (fixture-gen's
       // witness_delta.json error variant): no 65-byte signature, so pa-evm's
       // ECDSA.recover refuses it, ECDSAInvalidSignatureLength, before any
-      // curve arithmetic.
+      // curve arithmetic. As in pa-evm, the delta proof is checked after the
+      // actions, so the settlement gets the variant's nullifier markers.
       const fx = await loadFixture("witness_delta.json");
       const txWitness = Buffer.from(fx.tx_b64, "base64");
 
-      await assertFails(settleViaTxData(txWitness, { newRootMarker: DUMMY_ROOT_MARKER }), {
-        program,
-        error: "ECDSAInvalidSignatureLength",
-      });
+      await assertFails(
+        settleViaTxData(txWitness, {
+          nullifierAccounts: deriveNullifierAccounts(fx.consumed_nullifiers_b64),
+          newRootMarker: DUMMY_ROOT_MARKER,
+        }),
+        {
+          program,
+          error: "ECDSAInvalidSignatureLength",
+        },
+      );
     });
 
     it("rejects a tampered tx (proof binding)", async () => {

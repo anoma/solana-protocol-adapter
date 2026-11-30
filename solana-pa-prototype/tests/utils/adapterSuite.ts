@@ -277,13 +277,9 @@ function settleBudget(heapFrame: boolean) {
   ];
 }
 
-/** The adapter build a settlement goes through, and the verifier it routes to. */
-type SettleTarget = { program: Program<any>; verifierEntry: PublicKey; verifierProgram: PublicKey };
-
 /**
  * `execute_from_txdata` with the full CU budget and, unless `heapFrame` is
- * false, the 256 KiB heap frame settlement needs, through `target`: the
- * suite's build and verifier, unless a test settles through another build.
+ * false, the 256 KiB heap frame settlement needs.
  */
 export function settleFromTxDataBuilder(
   authority: PublicKey,
@@ -292,9 +288,8 @@ export function settleFromTxDataBuilder(
   newRootMarker: PublicKey | null,
   remainingAccounts: AccountMeta[],
   heapFrame = true,
-  target: SettleTarget = { program, verifierEntry: verifierEntryPda, verifierProgram: VERIFIER.program },
 ) {
-  return target.program.methods
+  return program.methods
     .executeFromTxdata(uploadId)
     .accountsPartial({
       paState,
@@ -304,8 +299,8 @@ export function settleFromTxDataBuilder(
       newRootMarker,
       verifierRouterProgram: VERIFIER_ROUTER_ID,
       router: routerPda,
-      verifierEntry: target.verifierEntry,
-      verifierProgram: target.verifierProgram,
+      verifierEntry: verifierEntryPda,
+      verifierProgram: VERIFIER.program,
     })
     .remainingAccounts(remainingAccounts)
     .preInstructions(settleBudget(heapFrame));
