@@ -151,13 +151,10 @@ impl AppData {
 
 impl ExpirableBlob {
     fn aggregated(&self) -> Result<logic_instance::ExpirableBlob> {
-        require!(self.blob.len() % 4 == 0, PAError::InvalidTransactionData);
+        let (words, rest) = self.blob.as_chunks::<4>();
+        require!(rest.is_empty(), PAError::InvalidTransactionData);
         Ok(logic_instance::ExpirableBlob {
-            blob: self
-                .blob
-                .chunks_exact(4)
-                .map(|word| u32::from_ne_bytes(word.try_into().expect("chunks of 4")))
-                .collect(),
+            blob: words.iter().map(|word| u32::from_ne_bytes(*word)).collect(),
             deletion_criterion: match self.deletion_criterion {
                 DeletionCriterion::Immediately => 0,
                 DeletionCriterion::Never => DELETION_CRITERION_NEVER,

@@ -1,6 +1,6 @@
 use anchor_lang::prelude::{borsh, AnchorDeserialize as BorshDeserialize, Pubkey};
-use anoma_pa_solana_client::merkle::merkle_path;
 use anoma_pa_solana_client::generated::protocol_adapter::types as adapter;
+use anoma_pa_solana_client::merkle::merkle_path;
 use anoma_pa_solana_client::settlement::encoded;
 use anoma_pa_solana_client::MOCK_SELECTOR;
 use anyhow::{anyhow, bail, Context, Result};
@@ -1048,7 +1048,8 @@ fn generate_error_variant_fixtures(
         let mut seal = Seal::try_from_slice(&corrupt_seal.aggregation_proof)
             .context("decode Seal from aggregation proof bytes")?;
         seal.proof.pi_c[0] ^= 0xff;
-        corrupt_seal.aggregation_proof = borsh::to_vec(&seal).context("serialize corrupted Seal")?;
+        corrupt_seal.aggregation_proof =
+            borsh::to_vec(&seal).context("serialize corrupted Seal")?;
         write_variant("corrupt_seal.json", &corrupt_seal)?;
     }
 
@@ -1190,7 +1191,9 @@ fn finalize_and_write_fixture(
         Ok((settled, proof_type))
     })?;
 
-    let fields = timed_phase("derive_fixture_fields", || derive_fixture_fields(tx, &settled))?;
+    let fields = timed_phase("derive_fixture_fields", || {
+        derive_fixture_fields(tx, &settled)
+    })?;
     let fixture = Fixture {
         name,
         format: FIXTURE_FORMAT,
