@@ -3,7 +3,7 @@
  * the re-initialization guard, and the rejections that fire before any
  * nullifier is consumed.
  */
-import { AccountMeta, PublicKey, SystemProgram, Keypair, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
+import { AccountMeta, PublicKey, Keypair, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
 import { assert } from "chai";
 import { SCHEMA_VERSION } from "../client/constants";
 import { type Fixture, loadFixture, createdCommitmentsOf as commitmentsOf, tamperedTxOf } from "./utils/fixtures";
@@ -64,7 +64,13 @@ describe("settlement", () => {
     it("holds a variable-depth tree whose frontier matches its depth", async () => {
       const state = await program.account.paStateAccount.fetch(paState);
       assert.equal(state.schemaVersion, SCHEMA_VERSION, "the adapter carries SCHEMA_VERSION");
-      assert.isAtLeast(state.currentDepth, 1, "Tree depth should be at least 1");
+      // The tree grows a level when a leaf fills it: its depth is the bit
+      // length of its leaf count, 0 for the empty tree.
+      assert.equal(
+        state.currentDepth,
+        state.nextIndex.bitLength(),
+        `a tree of ${state.nextIndex} leaves has depth ${state.nextIndex.bitLength()}`,
+      );
       assert.equal(state.frontier.length, state.currentDepth, "Frontier length should equal current depth");
     });
 
@@ -188,11 +194,13 @@ describe("settlement", () => {
 
   describe("protocol-adapter (Re-initialization guard)", () => {
     it("rejects re-initialization of PAState", async () => {
-      // The suite initialized PAState before the file's tests.
-      // A second initialize call must fail because the account already exists.
+      // The suite initialized PAState before the file's tests. A second
+      // initialize fails as OpenZeppelin's `initializer` refuses one on
+      // pa-evm, whoever signs it.
       await assertFails(buildInitialize(provider.wallet.publicKey).rpc(), {
-        program: SystemProgram.programId,
-        code: 0,
+        program,
+        error: "InvalidInitialization",
+        account: "pa_state",
       });
     });
   });

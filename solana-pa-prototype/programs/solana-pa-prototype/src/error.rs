@@ -146,6 +146,10 @@ pub enum PAError {
     // Upgrades
     #[msg("Buffer is not a loader buffer holding a program")]
     InvalidUpgradeBuffer,
+    /// OpenZeppelin Initializable's `InvalidInitialization`: the adapter is
+    /// already initialized.
+    #[msg("The protocol adapter is already initialized")]
+    InvalidInitialization,
 }
 
 impl From<SolanaArmError> for PAError {

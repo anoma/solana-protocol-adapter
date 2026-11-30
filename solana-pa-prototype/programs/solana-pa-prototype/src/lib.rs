@@ -161,9 +161,18 @@ pub mod protocol_adapter {
             !verifier_paused(&ctx.accounts.verifier_entry)?,
             PAError::RiscZeroVerifierPaused
         );
-        ctx.accounts
-            .pa_state
-            .set_inner(PAStateAccount::running(ctx.bumps.pa_state, initial_owner));
+        let pa_state = ctx.accounts.pa_state.to_account_info();
+        marker::create_or_adopt_pda(
+            &crate::ID,
+            &[PA_STATE_SEED, &[ctx.bumps.pa_state]],
+            &ctx.accounts.payer.to_account_info(),
+            &pa_state,
+            &ctx.accounts.system_program.to_account_info(),
+            PAStateAccount::INITIAL_SPACE,
+            Rent::get()?.minimum_balance(PAStateAccount::INITIAL_SPACE),
+        )?;
+        PAStateAccount::running(ctx.bumps.pa_state, initial_owner)
+            .try_serialize(&mut &mut pa_state.try_borrow_mut_data()?[..])?;
         upgrade::hand_upgrade_authority_to_program(
             &crate::ID,
             ctx.bumps.upgrade_authority,
@@ -956,14 +965,17 @@ fn execute_settlement(
 #[event_cpi]
 #[derive(Accounts)]
 pub struct Initialize<'info> {
+    /// CHECK: The state account, which the seeds pin and `initialize`
+    /// creates. As OpenZeppelin's `initializer`, an existing one refuses a
+    /// second initialize, whoever signs it: the check comes before the
+    /// signer's.
     #[account(
-        init,
-        payer = payer,
-        space = PAStateAccount::INITIAL_SPACE, // Variable-depth tree starts at depth 0
+        mut,
         seeds = [PA_STATE_SEED],
-        bump
+        bump,
+        constraint = pa_state.owner != &crate::ID @ PAError::InvalidInitialization
     )]
-    pub pa_state: Account<'info, PAStateAccount>,
+    pub pa_state: UncheckedAccount<'info>,
 
     #[account(mut)]
     pub payer: Signer<'info>,
