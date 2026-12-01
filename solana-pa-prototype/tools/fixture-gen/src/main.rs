@@ -26,8 +26,8 @@ use base64::Engine;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use futures::future::try_join_all;
 use heliax_ap_orchestrator_sdk::{
-    AggregateProofResult, BaseProofResult, GpuAggregationProofPayload, GpuComplianceProofPayload,
-    GpuLogicProofPayload, ProofPayload, ProofType as QueueProofType, QueueClient,
+    AggregateProofResult, BaseProofResult, GpuComplianceProofPayload, GpuLogicProofPayload, Job,
+    ProofPayload, ProofType as QueueProofType, QueueClient, JOB_KIND_GPU_AGGREGATION_PROOF,
 };
 use k256::Scalar;
 use risc0_zkvm::sha::{Digestible as _, Sha256 as _};
@@ -126,16 +126,38 @@ async fn queue_logic_proof<W: Serialize>(
     Ok((result.receipt, result.instance))
 }
 
+/// The queue's aggregation job, naming the journal encoding the worker
+/// decodes: the published SDK's (0.18.0) names none, and the worker then
+/// decodes the journal as ABI, which a Solana (risc0-serde) aggregation fails.
+/// Built on the SDK's public `Job` trait under the SDK's kind, as the queue's
+/// `AggregationProofRequest` defines it.
+#[derive(Debug, Serialize)]
+struct AggregationJob {
+    transaction: Vec<u8>,
+    batch_aggregation_pk: Option<Vec<u8>>,
+    compliance_vk: Option<Vec<u8>>,
+    /// The queue's name of `JournalEncoding::Risc0Serde`.
+    journal_encoding: &'static str,
+}
+
+impl Job for AggregationJob {
+    const KIND: &'static str = JOB_KIND_GPU_AGGREGATION_PROOF;
+    fn timeout_seconds(&self) -> u64 {
+        600
+    }
+}
+
 /// Hand the transaction to the queue's GPU aggregation worker. Caller-supplied
 /// `BATCH_AGGREGATION_PK` and `COMPLIANCE_VK` pin the worker to our circuit
 /// images. Returns a transaction with `aggregation` populated and the
 /// individual base proofs erased.
 async fn queue_aggregate_proof(client: &QueueClient, tx: Transaction) -> Result<Transaction> {
     let serialized = bincode::serialize(&tx).context("serialize tx for aggregation")?;
-    let payload = GpuAggregationProofPayload {
+    let payload = AggregationJob {
         transaction: serialized,
         batch_aggregation_pk: Some(BATCH_AGGREGATION_PK.to_vec()),
         compliance_vk: Some(COMPLIANCE_VK.as_bytes().to_vec()),
+        journal_encoding: "Risc0Serde",
     };
     let result: AggregateProofResult = client
         .submit_and_wait(payload, QUEUE_POLL_INTERVAL)
@@ -1644,6 +1666,22 @@ mod tests {
         (0..n)
             .map(|i| Digest::from_bytes([i as u8 + 1; 32]))
             .collect()
+    }
+
+    /// The queue's worker decodes the aggregation journal as the job names
+    /// it; a job naming none is decoded as ABI, which the Solana journal fails.
+    #[test]
+    fn the_queue_aggregation_job_names_the_solana_journal_encoding() {
+        let job = AggregationJob {
+            transaction: vec![1],
+            batch_aggregation_pk: None,
+            compliance_vk: None,
+            journal_encoding: "Risc0Serde",
+        };
+        let json = serde_json::to_value(&job).expect("the job serializes");
+        println!("the job the queue receives: {json}");
+        assert_eq!(json["journal_encoding"], "Risc0Serde");
+        assert_eq!(AggregationJob::KIND, "gpu_aggregation_proof");
     }
 
     /// Every leaf's path reconstructs the root the adapter's own `push` and
