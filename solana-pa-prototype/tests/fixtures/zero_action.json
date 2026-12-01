@@ -6,6 +6,8 @@
   "selector": "0xe71e6620",
   "tx_b64": "AAAAAEEAAADd69SURkDKpjBH44bKxS+CaUqBrPL7ZiwNHDPIB9+c+jAa4duuk4XDC4oz0TSQl4WuP4yZw2iNE3AHdilRcmbvHAQBAADnHmYgH1J1/udm/aM8ec4ppkIQzMAeXHSNLNw1ejnQ6DN+Yi4RBc0LbqwArFuYacHWAO0o3YhziURtaQxSv7BEXAbzBQkrvWtzqkxFqIqPUlNdUsLEaD205LeiQzVhbVEP8HMcKIfn/08FFcg1QnQhwmWcQpfJKVW0akM2Ewmn2Dm8n0MU6iMyv8XVzCNti0hTJ/NywBfpOJKe2elomWGKeoMo/hgHqBHktQuWMDzd0d9tzCRCK91VqnbTl9eUKCeKguL1I4b0OxOtbj1/ejcei4X0QpT41G4tMrKSmMc3k284XpkN8nI3XJNIpmie4KLDlNkpzx3BorS/jcSXO453JOo2OcwdL4OERdt67EMd+e6Khx9A56peBk/AVmM++MYPq3sG",
   "tx_tampered_b64": "",
-  "consumed_nullifiers_b64": ["n0wfvxh2kMl9zj6hdi52glkAtLYZS4+KD2srn5Q2c6U="],
+  "consumed_nullifiers_b64": [
+    "n0wfvxh2kMl9zj6hdi52glkAtLYZS4+KD2srn5Q2c6U="
+  ],
   "created_commitments_b64": []
 }

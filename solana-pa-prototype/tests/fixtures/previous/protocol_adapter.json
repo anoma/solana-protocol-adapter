@@ -18,7 +18,16 @@
         "deprecated: transactions still consume its resources. A ref on both is",
         "denied. The owner pays for the entries."
       ],
-      "discriminator": [151, 201, 65, 31, 31, 141, 84, 202],
+      "discriminator": [
+        151,
+        201,
+        65,
+        31,
+        31,
+        141,
+        84,
+        202
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -27,14 +36,25 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
         },
         {
           "name": "authority",
-          "docs": ["The owner, which pays for the denylists' growth."],
+          "docs": [
+            "The owner, which pays for the denylists' growth."
+          ],
           "writable": true,
           "signer": true
         },
@@ -77,7 +97,16 @@
         "owner, starts on the empty kind tree, and announces both;",
         "`set_kind_tree_root` installs any other kind tree."
       ],
-      "discriminator": [175, 175, 109, 31, 13, 152, 155, 237],
+      "discriminator": [
+        175,
+        175,
+        109,
+        31,
+        13,
+        152,
+        155,
+        237
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -86,7 +115,16 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -112,12 +150,32 @@
         },
         {
           "name": "upgrade_authority",
-          "docs": ["seeds pin it."],
+          "docs": [
+            "seeds pin it."
+          ],
           "pda": {
             "seeds": [
               {
                 "kind": "const",
-                "value": [117, 112, 103, 114, 97, 100, 101, 95, 97, 117, 116, 104, 111, 114, 105, 116, 121]
+                "value": [
+                  117,
+                  112,
+                  103,
+                  114,
+                  97,
+                  100,
+                  101,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
               }
             ]
           }
@@ -128,7 +186,9 @@
         },
         {
           "name": "verifier_entry",
-          "docs": ["initialized selector (`verifier_paused`)."]
+          "docs": [
+            "initialized selector (`verifier_paused`)."
+          ]
         },
         {
           "name": "event_authority"
@@ -149,7 +209,10 @@
         {
           "name": "proof_selector",
           "type": {
-            "array": ["u8", 4]
+            "array": [
+              "u8",
+              4
+            ]
           }
         }
       ]
@@ -168,7 +231,16 @@
         "`dev-teardown` builds (never present in production) to reclaim a",
         "development deployment's marker rent."
       ],
-      "discriminator": [211, 22, 221, 251, 74, 121, 193, 47],
+      "discriminator": [
+        211,
+        22,
+        221,
+        251,
+        74,
+        121,
+        193,
+        47
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -177,7 +249,16 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -202,7 +283,16 @@
         "`renounceOwnership`: owner only; the owner becomes the zero key, so",
         "no owner-only instruction, `upgrade` included, can run again."
       ],
-      "discriminator": [19, 143, 91, 79, 34, 168, 174, 125],
+      "discriminator": [
+        19,
+        143,
+        91,
+        79,
+        34,
+        168,
+        174,
+        125
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -211,7 +301,16 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -235,7 +334,16 @@
         "Whether the router has paused the verifier this deployment routes to.",
         "Mirrors pa-evm's `riscZeroVerifierPaused()`: read by simulation."
       ],
-      "discriminator": [218, 3, 19, 157, 160, 148, 163, 60],
+      "discriminator": [
+        218,
+        3,
+        19,
+        157,
+        160,
+        148,
+        163,
+        60
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -243,14 +351,25 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
         },
         {
           "name": "verifier_entry",
-          "docs": ["deployment's selector (`verifier_paused`)."]
+          "docs": [
+            "deployment's selector (`verifier_paused`)."
+          ]
         }
       ],
       "args": [],
@@ -266,7 +385,16 @@
         "listed, and transactions proven against the previous kind tree are",
         "rejected from this point on."
       ],
-      "discriminator": [97, 162, 84, 41, 232, 19, 144, 96],
+      "discriminator": [
+        97,
+        162,
+        84,
+        41,
+        232,
+        19,
+        144,
+        96
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -275,7 +403,16 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -295,15 +432,29 @@
         {
           "name": "new_kind_tree_root",
           "type": {
-            "array": ["u8", 32]
+            "array": [
+              "u8",
+              32
+            ]
           }
         }
       ]
     },
     {
       "name": "settle",
-      "docs": ["Settle a transaction: verify proofs, update commitment tree, mark nullifiers."],
-      "discriminator": [175, 42, 185, 87, 144, 131, 102, 212],
+      "docs": [
+        "Settle a transaction: verify proofs, update commitment tree, mark nullifiers."
+      ],
+      "discriminator": [
+        175,
+        42,
+        185,
+        87,
+        144,
+        131,
+        102,
+        212
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -312,7 +463,16 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -364,8 +524,19 @@
     },
     {
       "name": "settle_from_txdata",
-      "docs": ["Execute settlement from a TxData account."],
-      "discriminator": [141, 97, 29, 108, 240, 251, 12, 188],
+      "docs": [
+        "Execute settlement from a TxData account."
+      ],
+      "discriminator": [
+        141,
+        97,
+        29,
+        108,
+        240,
+        251,
+        12,
+        188
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -374,7 +545,16 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -385,7 +565,15 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [116, 120, 95, 100, 97, 116, 97]
+                "value": [
+                  116,
+                  120,
+                  95,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
               },
               {
                 "kind": "account",
@@ -402,7 +590,9 @@
           "name": "authority",
           "writable": true,
           "signer": true,
-          "relations": ["tx_data"]
+          "relations": [
+            "tx_data"
+          ]
         },
         {
           "name": "system_program",
@@ -454,7 +644,16 @@
         "lands. A transaction that would not execute fails with the error",
         "`settle` would."
       ],
-      "discriminator": [17, 186, 90, 212, 31, 13, 0, 71],
+      "discriminator": [
+        17,
+        186,
+        90,
+        212,
+        31,
+        13,
+        0,
+        71
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -463,7 +662,16 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -525,7 +733,16 @@
         "refused (`OwnableInvalidOwner`), announced with",
         "`OwnershipTransferred`."
       ],
-      "discriminator": [65, 177, 215, 73, 53, 45, 99, 47],
+      "discriminator": [
+        65,
+        177,
+        215,
+        73,
+        53,
+        45,
+        99,
+        47
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -534,7 +751,16 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -559,8 +785,19 @@
     },
     {
       "name": "txdata_close",
-      "docs": ["Close a TxData account and reclaim rent."],
-      "discriminator": [165, 24, 165, 134, 14, 10, 107, 172],
+      "docs": [
+        "Close a TxData account and reclaim rent."
+      ],
+      "discriminator": [
+        165,
+        24,
+        165,
+        134,
+        14,
+        10,
+        107,
+        172
+      ],
       "accounts": [
         {
           "name": "tx_data",
@@ -569,7 +806,15 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [116, 120, 95, 100, 97, 116, 97]
+                "value": [
+                  116,
+                  120,
+                  95,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
               },
               {
                 "kind": "account",
@@ -585,7 +830,9 @@
         {
           "name": "authority",
           "signer": true,
-          "relations": ["tx_data"]
+          "relations": [
+            "tx_data"
+          ]
         },
         {
           "name": "refund",
@@ -601,8 +848,19 @@
     },
     {
       "name": "txdata_close_expired",
-      "docs": ["Close an expired TxData account. Anyone can call; rent goes to `refund`."],
-      "discriminator": [238, 239, 34, 38, 249, 84, 191, 33],
+      "docs": [
+        "Close an expired TxData account. Anyone can call; rent goes to `refund`."
+      ],
+      "discriminator": [
+        238,
+        239,
+        34,
+        38,
+        249,
+        84,
+        191,
+        33
+      ],
       "accounts": [
         {
           "name": "tx_data",
@@ -611,7 +869,15 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [116, 120, 95, 100, 97, 116, 97]
+                "value": [
+                  116,
+                  120,
+                  95,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
               },
               {
                 "kind": "arg",
@@ -626,7 +892,9 @@
         },
         {
           "name": "payer",
-          "docs": ["Anyone can call, pays tx fee."],
+          "docs": [
+            "Anyone can call, pays tx fee."
+          ],
           "signer": true
         },
         {
@@ -647,17 +915,39 @@
     },
     {
       "name": "txdata_extend",
-      "docs": ["Extend the expiration deadline of a TxData account."],
-      "discriminator": [57, 68, 222, 156, 189, 244, 20, 241],
+      "docs": [
+        "Extend the expiration deadline of a TxData account."
+      ],
+      "discriminator": [
+        57,
+        68,
+        222,
+        156,
+        189,
+        244,
+        20,
+        241
+      ],
       "accounts": [
         {
           "name": "pa_state",
-          "docs": ["PAState for reading configurable expiry bounds."],
+          "docs": [
+            "PAState for reading configurable expiry bounds."
+          ],
           "pda": {
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -669,7 +959,15 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [116, 120, 95, 100, 97, 116, 97]
+                "value": [
+                  116,
+                  120,
+                  95,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
               },
               {
                 "kind": "account",
@@ -685,7 +983,9 @@
         {
           "name": "authority",
           "signer": true,
-          "relations": ["tx_data"]
+          "relations": [
+            "tx_data"
+          ]
         }
       ],
       "args": [
@@ -701,17 +1001,39 @@
     },
     {
       "name": "txdata_init",
-      "docs": ["Initialize a TxData account for chunked upload."],
-      "discriminator": [148, 221, 221, 251, 65, 217, 106, 199],
+      "docs": [
+        "Initialize a TxData account for chunked upload."
+      ],
+      "discriminator": [
+        148,
+        221,
+        221,
+        251,
+        65,
+        217,
+        106,
+        199
+      ],
       "accounts": [
         {
           "name": "pa_state",
-          "docs": ["PAState for reading configurable expiry bounds."],
+          "docs": [
+            "PAState for reading configurable expiry bounds."
+          ],
           "pda": {
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -723,7 +1045,15 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [116, 120, 95, 100, 97, 116, 97]
+                "value": [
+                  116,
+                  120,
+                  95,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
               },
               {
                 "kind": "account",
@@ -763,8 +1093,19 @@
     },
     {
       "name": "txdata_write",
-      "docs": ["Write a chunk to TxData."],
-      "discriminator": [176, 190, 247, 145, 83, 146, 231, 198],
+      "docs": [
+        "Write a chunk to TxData."
+      ],
+      "discriminator": [
+        176,
+        190,
+        247,
+        145,
+        83,
+        146,
+        231,
+        198
+      ],
       "accounts": [
         {
           "name": "tx_data",
@@ -773,7 +1114,15 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [116, 120, 95, 100, 97, 116, 97]
+                "value": [
+                  116,
+                  120,
+                  95,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
               },
               {
                 "kind": "account",
@@ -789,7 +1138,9 @@
         {
           "name": "authority",
           "signer": true,
-          "relations": ["tx_data"]
+          "relations": [
+            "tx_data"
+          ]
         }
       ],
       "args": [
@@ -813,7 +1164,16 @@
         "Resume settlement. Mirrors pa-evm's `unpause()`: owner-only, refused",
         "while not paused (`ExpectedPause`), announced with `Unpaused`."
       ],
-      "discriminator": [169, 144, 4, 38, 10, 141, 188, 255],
+      "discriminator": [
+        169,
+        144,
+        4,
+        38,
+        10,
+        141,
+        188,
+        255
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -822,7 +1182,16 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -842,8 +1211,19 @@
     },
     {
       "name": "update_expiry_config",
-      "docs": ["Update TxData expiry configuration (authority only)."],
-      "discriminator": [227, 244, 128, 228, 251, 247, 161, 172],
+      "docs": [
+        "Update TxData expiry configuration (authority only)."
+      ],
+      "discriminator": [
+        227,
+        244,
+        128,
+        228,
+        251,
+        247,
+        161,
+        172
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -852,7 +1232,16 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -886,7 +1275,16 @@
         "runs from the next slot, so a release that changes a layout ships a",
         "migration the owner runs after it."
       ],
-      "discriminator": [239, 238, 57, 74, 205, 87, 165, 26],
+      "discriminator": [
+        239,
+        238,
+        57,
+        74,
+        205,
+        87,
+        165,
+        26
+      ],
       "accounts": [
         {
           "name": "pa_state",
@@ -894,7 +1292,16 @@
             "seeds": [
               {
                 "kind": "const",
-                "value": [112, 97, 95, 115, 116, 97, 116, 101]
+                "value": [
+                  112,
+                  97,
+                  95,
+                  115,
+                  116,
+                  97,
+                  116,
+                  101
+                ]
               }
             ]
           }
@@ -905,19 +1312,26 @@
         },
         {
           "name": "program_data",
-          "docs": ["address pins it."],
+          "docs": [
+            "address pins it."
+          ],
           "writable": true,
           "address": "EjAoZUfxd6rNcM2S2cV1CiPwVTKR7Eg8fPmSSH6RB3UU"
         },
         {
           "name": "upgraded_program",
-          "docs": ["the address pins it."],
+          "docs": [
+            "the address pins it."
+          ],
           "writable": true,
           "address": "2gH5DnTwDLLFk3oYxnbrceSFdTMtvaxQz29x5W8Etmpx"
         },
         {
           "name": "buffer",
-          "docs": ["loader requires to be the owner, who signs; `executable_hash` refuses", "any other account."],
+          "docs": [
+            "loader requires to be the owner, who signs; `executable_hash` refuses",
+            "any other account."
+          ],
           "writable": true
         },
         {
@@ -926,12 +1340,32 @@
         },
         {
           "name": "upgrade_authority",
-          "docs": ["the seeds pin it."],
+          "docs": [
+            "the seeds pin it."
+          ],
           "pda": {
             "seeds": [
               {
                 "kind": "const",
-                "value": [117, 112, 103, 114, 97, 100, 101, 95, 97, 117, 116, 104, 111, 114, 105, 116, 121]
+                "value": [
+                  117,
+                  112,
+                  103,
+                  114,
+                  97,
+                  100,
+                  101,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
               }
             ]
           }
@@ -964,7 +1398,16 @@
         "deployed program (by simulation), it names the code an address runs,",
         "which an in-place upgrade changes."
       ],
-      "discriminator": [118, 65, 195, 198, 129, 216, 252, 192],
+      "discriminator": [
+        118,
+        65,
+        195,
+        198,
+        129,
+        216,
+        252,
+        192
+      ],
       "accounts": [],
       "args": [],
       "returns": "string"
@@ -973,73 +1416,226 @@
   "accounts": [
     {
       "name": "PAStateAccount",
-      "discriminator": [201, 5, 193, 188, 9, 187, 131, 53]
+      "discriminator": [
+        201,
+        5,
+        193,
+        188,
+        9,
+        187,
+        131,
+        53
+      ]
     },
     {
       "name": "TxDataAccount",
-      "discriminator": [80, 208, 0, 159, 216, 183, 139, 138]
+      "discriminator": [
+        80,
+        208,
+        0,
+        159,
+        216,
+        183,
+        139,
+        138
+      ]
     }
   ],
   "events": [
     {
       "name": "ActionExecuted",
-      "discriminator": [217, 55, 233, 6, 76, 4, 191, 192]
+      "discriminator": [
+        217,
+        55,
+        233,
+        6,
+        76,
+        4,
+        191,
+        192
+      ]
     },
     {
       "name": "ApplicationPayload",
-      "discriminator": [36, 225, 112, 223, 109, 181, 72, 93]
+      "discriminator": [
+        36,
+        225,
+        112,
+        223,
+        109,
+        181,
+        72,
+        93
+      ]
     },
     {
       "name": "CommitmentTreeRootAdded",
-      "discriminator": [207, 161, 199, 251, 215, 14, 25, 128]
+      "discriminator": [
+        207,
+        161,
+        199,
+        251,
+        215,
+        14,
+        25,
+        128
+      ]
     },
     {
       "name": "DiscoveryPayload",
-      "discriminator": [86, 37, 168, 222, 174, 220, 60, 33]
+      "discriminator": [
+        86,
+        37,
+        168,
+        222,
+        174,
+        220,
+        60,
+        33
+      ]
     },
     {
       "name": "ExternalPayload",
-      "discriminator": [190, 90, 87, 21, 98, 45, 122, 128]
+      "discriminator": [
+        190,
+        90,
+        87,
+        21,
+        98,
+        45,
+        122,
+        128
+      ]
     },
     {
       "name": "ForwarderCallExecuted",
-      "discriminator": [41, 128, 217, 40, 140, 245, 189, 87]
+      "discriminator": [
+        41,
+        128,
+        217,
+        40,
+        140,
+        245,
+        189,
+        87
+      ]
     },
     {
       "name": "Initialized",
-      "discriminator": [167, 111, 190, 136, 109, 29, 191, 90]
+      "discriminator": [
+        167,
+        111,
+        190,
+        136,
+        109,
+        29,
+        191,
+        90
+      ]
     },
     {
       "name": "KindTreeRootUpdated",
-      "discriminator": [56, 159, 241, 192, 199, 200, 4, 24]
+      "discriminator": [
+        56,
+        159,
+        241,
+        192,
+        199,
+        200,
+        4,
+        24
+      ]
     },
     {
       "name": "LogicRefDenied",
-      "discriminator": [4, 102, 223, 84, 183, 67, 59, 33]
+      "discriminator": [
+        4,
+        102,
+        223,
+        84,
+        183,
+        67,
+        59,
+        33
+      ]
     },
     {
       "name": "OwnershipTransferred",
-      "discriminator": [71, 234, 56, 148, 14, 39, 34, 42]
+      "discriminator": [
+        71,
+        234,
+        56,
+        148,
+        14,
+        39,
+        34,
+        42
+      ]
     },
     {
       "name": "Paused",
-      "discriminator": [236, 91, 21, 43, 122, 27, 48, 141]
+      "discriminator": [
+        236,
+        91,
+        21,
+        43,
+        122,
+        27,
+        48,
+        141
+      ]
     },
     {
       "name": "ResourcePayload",
-      "discriminator": [206, 217, 57, 126, 0, 36, 179, 158]
+      "discriminator": [
+        206,
+        217,
+        57,
+        126,
+        0,
+        36,
+        179,
+        158
+      ]
     },
     {
       "name": "TransactionExecuted",
-      "discriminator": [154, 56, 61, 146, 251, 28, 118, 244]
+      "discriminator": [
+        154,
+        56,
+        61,
+        146,
+        251,
+        28,
+        118,
+        244
+      ]
     },
     {
       "name": "Unpaused",
-      "discriminator": [100, 182, 46, 131, 172, 136, 220, 74]
+      "discriminator": [
+        100,
+        182,
+        46,
+        131,
+        172,
+        136,
+        220,
+        74
+      ]
     },
     {
       "name": "Upgraded",
-      "discriminator": [136, 228, 110, 228, 183, 148, 97, 109]
+      "discriminator": [
+        136,
+        228,
+        110,
+        228,
+        183,
+        148,
+        97,
+        109
+      ]
     }
   ],
   "errors": [
@@ -1299,14 +1895,20 @@
           {
             "name": "action_tree_root",
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           },
           {
             "name": "nullifiers",
             "type": {
               "vec": {
-                "array": ["u8", 32]
+                "array": [
+                  "u8",
+                  32
+                ]
               }
             }
           },
@@ -1314,7 +1916,10 @@
             "name": "consumed_logic_refs",
             "type": {
               "vec": {
-                "array": ["u8", 32]
+                "array": [
+                  "u8",
+                  32
+                ]
               }
             }
           },
@@ -1322,7 +1927,10 @@
             "name": "commitments",
             "type": {
               "vec": {
-                "array": ["u8", 32]
+                "array": [
+                  "u8",
+                  32
+                ]
               }
             }
           },
@@ -1330,7 +1938,10 @@
             "name": "created_logic_refs",
             "type": {
               "vec": {
-                "array": ["u8", 32]
+                "array": [
+                  "u8",
+                  32
+                ]
               }
             }
           }
@@ -1339,14 +1950,20 @@
     },
     {
       "name": "ApplicationPayload",
-      "docs": ["Mirrors pa-evm: `event ApplicationPayload(bytes32 indexed tag, uint256", "index, bytes blob);`."],
+      "docs": [
+        "Mirrors pa-evm: `event ApplicationPayload(bytes32 indexed tag, uint256",
+        "index, bytes blob);`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
           {
             "name": "tag",
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           },
           {
@@ -1377,7 +1994,10 @@
           {
             "name": "root",
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           }
         ]
@@ -1396,7 +2016,10 @@
           {
             "name": "logic_ref",
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           },
           {
@@ -1408,14 +2031,20 @@
     },
     {
       "name": "DiscoveryPayload",
-      "docs": ["Mirrors pa-evm: `event DiscoveryPayload(bytes32 indexed tag, uint256", "index, bytes blob);`."],
+      "docs": [
+        "Mirrors pa-evm: `event DiscoveryPayload(bytes32 indexed tag, uint256",
+        "index, bytes blob);`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
           {
             "name": "tag",
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           },
           {
@@ -1435,14 +2064,20 @@
     },
     {
       "name": "ExternalPayload",
-      "docs": ["Mirrors pa-evm: `event ExternalPayload(bytes32 indexed tag, uint256 index,", "bytes blob);`."],
+      "docs": [
+        "Mirrors pa-evm: `event ExternalPayload(bytes32 indexed tag, uint256 index,",
+        "bytes blob);`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
           {
             "name": "tag",
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           },
           {
@@ -1502,14 +2137,19 @@
     },
     {
       "name": "KindTreeRootUpdated",
-      "docs": ["Mirrors pa-evm: `event KindTreeRootUpdated(bytes32 indexed kindTreeRoot);`."],
+      "docs": [
+        "Mirrors pa-evm: `event KindTreeRootUpdated(bytes32 indexed kindTreeRoot);`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
           {
             "name": "kind_tree_root",
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           }
         ]
@@ -1517,14 +2157,20 @@
     },
     {
       "name": "LogicRefDenied",
-      "docs": ["Mirrors pa-evm: `event LogicRefDenied(bytes32 indexed logicRef, bool", "consumed);`."],
+      "docs": [
+        "Mirrors pa-evm: `event LogicRefDenied(bytes32 indexed logicRef, bool",
+        "consumed);`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
           {
             "name": "logic_ref",
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           },
           {
@@ -1610,7 +2256,10 @@
               "Validated before sending proofs to the verifier router."
             ],
             "type": {
-              "array": ["u8", 4]
+              "array": [
+                "u8",
+                4
+              ]
             }
           },
           {
@@ -1623,7 +2272,10 @@
               "(`is_kind_tree_root_accepted`), as in pa-evm."
             ],
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           },
           {
@@ -1643,7 +2295,10 @@
               "as pa-evm's `latestCommitmentTreeRoot`."
             ],
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           },
           {
@@ -1652,15 +2307,22 @@
           },
           {
             "name": "current_depth",
-            "docs": ["Tree depth (0-33). Capacity = 2^current_depth."],
+            "docs": [
+              "Tree depth (0-33). Capacity = 2^current_depth."
+            ],
             "type": "u8"
           },
           {
             "name": "frontier",
-            "docs": ["Filled subtree hashes at each level. Grows via realloc when tree expands."],
+            "docs": [
+              "Filled subtree hashes at each level. Grows via realloc when tree expands."
+            ],
             "type": {
               "vec": {
-                "array": ["u8", 32]
+                "array": [
+                  "u8",
+                  32
+                ]
               }
             }
           },
@@ -1681,7 +2343,10 @@
             ],
             "type": {
               "vec": {
-                "array": ["u8", 32]
+                "array": [
+                  "u8",
+                  32
+                ]
               }
             }
           },
@@ -1694,7 +2359,10 @@
             ],
             "type": {
               "vec": {
-                "array": ["u8", 32]
+                "array": [
+                  "u8",
+                  32
+                ]
               }
             }
           }
@@ -1703,7 +2371,9 @@
     },
     {
       "name": "Paused",
-      "docs": ["Mirrors OpenZeppelin Pausable: `event Paused(address account);`."],
+      "docs": [
+        "Mirrors OpenZeppelin Pausable: `event Paused(address account);`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -1716,14 +2386,20 @@
     },
     {
       "name": "ResourcePayload",
-      "docs": ["Mirrors pa-evm: `event ResourcePayload(bytes32 indexed tag, uint256 index,", "bytes blob);`."],
+      "docs": [
+        "Mirrors pa-evm: `event ResourcePayload(bytes32 indexed tag, uint256 index,",
+        "bytes blob);`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
           {
             "name": "tag",
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           },
           {
@@ -1755,7 +2431,10 @@
           {
             "name": "transaction_id",
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           }
         ]
@@ -1763,7 +2442,9 @@
     },
     {
       "name": "TxDataAccount",
-      "docs": ["Chunked transaction upload buffer."],
+      "docs": [
+        "Chunked transaction upload buffer."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -1777,7 +2458,9 @@
           },
           {
             "name": "refund",
-            "docs": ["Account to receive rent refund on close."],
+            "docs": [
+              "Account to receive rent refund on close."
+            ],
             "type": "pubkey"
           },
           {
@@ -1790,7 +2473,9 @@
           },
           {
             "name": "payload",
-            "docs": ["Sized per upload by `space`; `INIT_SPACE` counts it empty."],
+            "docs": [
+              "Sized per upload by `space`; `INIT_SPACE` counts it empty."
+            ],
             "type": "bytes"
           }
         ]
@@ -1798,7 +2483,9 @@
     },
     {
       "name": "U256",
-      "docs": ["A 256-bit unsigned integer: 32 little-endian bytes."],
+      "docs": [
+        "A 256-bit unsigned integer: 32 little-endian bytes."
+      ],
       "type": {
         "kind": "type",
         "alias": "u256"
@@ -1806,7 +2493,9 @@
     },
     {
       "name": "Unpaused",
-      "docs": ["Mirrors OpenZeppelin Pausable: `event Unpaused(address account);`."],
+      "docs": [
+        "Mirrors OpenZeppelin Pausable: `event Unpaused(address account);`."
+      ],
       "type": {
         "kind": "struct",
         "fields": [
@@ -1832,7 +2521,10 @@
           {
             "name": "implementation_hash",
             "type": {
-              "array": ["u8", 32]
+              "array": [
+                "u8",
+                32
+              ]
             }
           }
         ]
@@ -1849,31 +2541,42 @@
         "padding leaf as its root, `sha256(\"EMPTY\")`."
       ],
       "type": {
-        "array": ["u8", 32]
+        "array": [
+          "u8",
+          32
+        ]
       },
       "value": "[204, 29, 47, 131, 132, 69, 219, 122, 236, 67, 29, 249, 238, 138, 135, 31, 64, 231, 170, 94, 6, 79, 192, 86, 99, 62, 248, 198, 15, 171, 123, 6]"
     },
     {
       "name": "MAX_EXPIRY_SLOTS",
-      "docs": ["Default maximum expiry (~24 hours at 400ms/slot)."],
+      "docs": [
+        "Default maximum expiry (~24 hours at 400ms/slot)."
+      ],
       "type": "u64",
       "value": "216000"
     },
     {
       "name": "MIN_ALLOWED_EXPIRY",
-      "docs": ["Hard floor for `min_expiry_slots` configuration (~4 seconds at 400ms/slot)."],
+      "docs": [
+        "Hard floor for `min_expiry_slots` configuration (~4 seconds at 400ms/slot)."
+      ],
       "type": "u64",
       "value": "10"
     },
     {
       "name": "MIN_EXPIRY_SLOTS",
-      "docs": ["Default minimum expiry (~40 seconds at 400ms/slot)."],
+      "docs": [
+        "Default minimum expiry (~40 seconds at 400ms/slot)."
+      ],
       "type": "u64",
       "value": "100"
     },
     {
       "name": "NULLIFIER_SEED",
-      "docs": ["Seeds prefix for nullifier PDA derivation."],
+      "docs": [
+        "Seeds prefix for nullifier PDA derivation."
+      ],
       "type": "bytes",
       "value": "[110, 117, 108, 108, 105, 102, 105, 101, 114]"
     },
@@ -1884,7 +2587,9 @@
     },
     {
       "name": "ROOT_SEED",
-      "docs": ["Seeds prefix for root marker PDA derivation."],
+      "docs": [
+        "Seeds prefix for root marker PDA derivation."
+      ],
       "type": "bytes",
       "value": "[114, 111, 111, 116]"
     },
@@ -1899,7 +2604,9 @@
     },
     {
       "name": "SEVEN_DAYS_SLOTS",
-      "docs": ["Hard ceiling for `max_expiry_slots` configuration (~7 days at 400ms/slot)."],
+      "docs": [
+        "Hard ceiling for `max_expiry_slots` configuration (~7 days at 400ms/slot)."
+      ],
       "type": "u64",
       "value": "1512000"
     },
