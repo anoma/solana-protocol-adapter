@@ -277,13 +277,9 @@ function settleBudget(heapFrame: boolean) {
   ];
 }
 
-/** The adapter build a settlement goes through, and the verifier it routes to. */
-type SettleTarget = { program: Program<any>; verifierEntry: PublicKey; verifierProgram: PublicKey };
-
 /**
- * `settle_from_txdata` with the full CU budget and, unless `heapFrame` is
- * false, the 256 KiB heap frame settlement needs, through `target`: the
- * suite's build and verifier, unless a test settles through another build.
+ * `execute_from_txdata` with the full CU budget and, unless `heapFrame` is
+ * false, the 256 KiB heap frame settlement needs.
  */
 export function settleFromTxDataBuilder(
   authority: PublicKey,
@@ -292,10 +288,9 @@ export function settleFromTxDataBuilder(
   newRootMarker: PublicKey | null,
   remainingAccounts: AccountMeta[],
   heapFrame = true,
-  target: SettleTarget = { program, verifierEntry: verifierEntryPda, verifierProgram: VERIFIER.program },
 ) {
-  return target.program.methods
-    .settleFromTxdata(uploadId)
+  return program.methods
+    .executeFromTxdata(uploadId)
     .accountsPartial({
       paState,
       txData,
@@ -304,27 +299,44 @@ export function settleFromTxDataBuilder(
       newRootMarker,
       verifierRouterProgram: VERIFIER_ROUTER_ID,
       router: routerPda,
-      verifierEntry: target.verifierEntry,
-      verifierProgram: target.verifierProgram,
+      verifierEntry: verifierEntryPda,
+      verifierProgram: VERIFIER.program,
     })
     .remainingAccounts(remainingAccounts)
     .preInstructions(settleBudget(heapFrame));
 }
 
 /**
- * `settle` of the inline `payload`, paid by `payer`, with the full CU budget
- * and, unless `heapFrame` is false, the 256 KiB heap frame. Its produced-root
- * marker is the dummy one: every inline settlement the suite sends is one
- * expected to be rejected.
+ * The adapter's `Transaction` of nothing: no actions, empty proofs, the zero
+ * kind tree root. The adapter refuses it, after the checks of its accounts
+ * and its pause.
+ */
+export const EMPTY_TRANSACTION = {
+  actions: [],
+  deltaProof: Buffer.alloc(0),
+  aggregationProof: Buffer.alloc(0),
+  kindTreeRoot: Array(32).fill(0),
+};
+
+/** The adapter's `Transaction` a fixture's `tx_b64` encodes. */
+export function transactionOf(txB64: string) {
+  return program.coder.types.decode("transaction", Buffer.from(txB64, "base64"));
+}
+
+/**
+ * `execute` of `transaction` inline, paid by `payer`, with the full CU
+ * budget and, unless `heapFrame` is false, the 256 KiB heap frame. Its
+ * produced-root marker is the dummy one: every inline settlement the suite
+ * sends is one expected to be rejected.
  */
 export function settleBuilder(
   payer: PublicKey,
-  payload: Buffer,
+  transaction: typeof EMPTY_TRANSACTION,
   remainingAccounts: AccountMeta[] = [],
   heapFrame = true,
 ) {
   return program.methods
-    .settle(payload)
+    .execute(transaction)
     .accountsPartial({
       paState,
       payer,
@@ -337,6 +349,24 @@ export function settleBuilder(
     })
     .remainingAccounts(remainingAccounts)
     .preInstructions(settleBudget(heapFrame));
+}
+
+/**
+ * Send `execute` whose argument is `payload` as it is, bytes that need not
+ * encode a `Transaction`, paid and signed by `payer`, with the full CU budget
+ * and the 256 KiB heap frame: what a client that sends malformed calldata
+ * sends. `execute` has one argument, so its instruction data is its IDL
+ * discriminator then the argument's bytes.
+ */
+export async function sendRawExecute(
+  payer: Keypair,
+  payload: Buffer,
+  remainingAccounts: AccountMeta[] = [],
+): Promise<string> {
+  const ix = await settleBuilder(payer.publicKey, EMPTY_TRANSACTION, remainingAccounts).instruction();
+  const { discriminator } = program.idl.instructions.find((i) => i.name === "execute")!;
+  ix.data = Buffer.concat([Buffer.from(discriminator), payload]);
+  return provider.sendAndConfirm(new anchor.web3.Transaction().add(...settleBudget(true), ix), [payer]);
 }
 
 type TxDataEntry = { uploadId: anchor.BN; txData: PublicKey; authority: Keypair };

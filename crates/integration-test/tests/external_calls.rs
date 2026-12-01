@@ -509,7 +509,7 @@ async fn the_largest_settlement_settles_in_one_v1_transaction() -> anyhow::Resul
         .instruction_data(&s.env.protocol_adapter.program)
         .context("the settlement transaction has no adapter instruction")?;
     anyhow::ensure!(
-        data[..8] == *args::Settle::DISCRIMINATOR,
+        data[..8] == *args::Execute::DISCRIMINATOR,
         "the largest settlement is not settled inline in one transaction"
     );
     Ok(())

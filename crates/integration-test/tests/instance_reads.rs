@@ -6,12 +6,13 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use anoma_pa_solana_client::contract;
 use anoma_pa_solana_client::contract::ProtocolAdapterInstance;
-use anoma_pa_solana_client::error::BindingsError;
 use anoma_pa_solana_client::generated::protocol_adapter::events::{
     ActionExecuted, CommitmentTreeRootAdded,
 };
-use anoma_pa_solana_client::settlement_input::{settled_resources, settlement_input};
+use anoma_pa_solana_client::generated::protocol_adapter::types::Transaction as AdapterTransaction;
+use anoma_pa_solana_client::settled_resources;
 use anoma_pa_solana_client::{
     CommitmentTreeState, MOCK_SELECTOR, PADDING_LEAF, SettlementAccounts, derive_nullifier_pda,
     derive_pa_state_pda, derive_root_marker_pda, derive_verifier_router_pdas,
@@ -124,8 +125,8 @@ async fn every_read_answers_what_the_adapter_was_set_up_with() -> anyhow::Result
 
     let actions = trivial::build_many(1, 121).context("failed to build a trivial action")?;
     let tx = prove_actions(&env, &actions).await?;
-    let input = settlement_input(tx.clone().into_arm())?;
-    let resources = settled_resources(tx.as_arm())?;
+    let transaction = AdapterTransaction::try_from(tx.as_arm())?;
+    let resources = settled_resources(&transaction);
     let executed = env.protocol_adapter.settled(tx).await?;
     let [action] = &executed.events::<ActionExecuted>(&pa)?[..] else {
         anyhow::bail!("the settlement does not execute one action");
@@ -136,7 +137,7 @@ async fn every_read_answers_what_the_adapter_was_set_up_with() -> anyhow::Result
     println!("settled: {action:?}, {added:?}");
 
     // The settlement as the instance builds it, from the accounts the
-    // adapter's `settle` takes: the state, the new root's marker, the
+    // adapter's `execute` takes: the state, the new root's marker, the
     // router's accounts for the selector and the verifier; then the
     // nullifiers' markers and the consumed roots' (the padding leaf has
     // none).
@@ -156,9 +157,9 @@ async fn every_read_answers_what_the_adapter_was_set_up_with() -> anyhow::Result
     remaining.extend(consumed_roots.iter().map(|root| {
         AccountMeta::new_readonly(derive_root_marker_pda(&pa, &pa_state, root).0, false)
     }));
-    let built = instance.settle_ix(
+    let built = instance.execute_ix(
         &payer.pubkey(),
-        &input,
+        &transaction,
         SettlementAccounts {
             new_root_marker: Some(derive_root_marker_pda(&pa, &pa_state, &added.root).0),
             verifier_router_program: router,
@@ -340,11 +341,11 @@ async fn every_read_answers_what_the_adapter_was_set_up_with() -> anyhow::Result
 fn missing<T: std::fmt::Debug>(
     state: Pubkey,
     read: &str,
-    result: Result<T, BindingsError>,
+    result: contract::Result<T>,
 ) -> anyhow::Result<()> {
     println!("{read}: {result:?}");
     anyhow::ensure!(
-        matches!(&result, Err(BindingsError::AccountMissing { address }) if *address == state),
+        matches!(&result, Err(contract::Error::AccountMissing { address }) if *address == state),
         "{read} on an adapter never initialized is {result:?}, not AccountMissing of its state \
          {state}"
     );

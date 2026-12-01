@@ -33,10 +33,10 @@ describe("protocol-adapter (initialize)", () => {
   const init = (owner = provider.wallet.publicKey) => initializeAdapter(program, provider.wallet.publicKey, owner);
 
   it("rejects initialization by a non-upgrade-authority signer", async () => {
-    // Needs an adapter that was never initialized — otherwise the `init`
-    // constraint on `pa_state` would fail with
-    // "already in use" before the AUTH-01 constraint on `program_data` is
-    // ever reached, which would prove nothing about this fix.
+    // Needs an adapter that was never initialized — otherwise the
+    // constraint on `pa_state` would refuse it with InvalidInitialization
+    // before the AUTH-01 constraint on `program_data` is ever reached,
+    // which would prove nothing about this fix.
     assert.isFalse(
       await paStateExists(),
       "PAState is already initialized; the AUTH-01 rejection test needs a " +

@@ -1,11 +1,11 @@
 use anchor_lang::prelude::{borsh, AnchorDeserialize as BorshDeserialize, Pubkey};
+use anoma_pa_solana_client::generated::protocol_adapter::types as adapter;
 use anoma_pa_solana_client::merkle::merkle_path;
-use anoma_pa_solana_client::settlement_input::settlement_transaction;
+use anoma_pa_solana_client::settlement::{encoded, settled_resources};
 use anoma_pa_solana_client::MOCK_SELECTOR;
 use anyhow::{anyhow, bail, Context, Result};
 use arm::action::Action;
 use arm::action_tree::ActionTree;
-use arm::aggregation_instance::AggregationResourceInstance;
 use arm::compliance::{ComplianceWitness, KindPath, INITIAL_ROOT};
 use arm::compliance_unit::ComplianceUnit;
 use arm::constants::{
@@ -19,7 +19,7 @@ use arm::merkle_path::MerklePath;
 use arm::nullifier_key::NullifierKey;
 use arm::proving_system::{JournalEncoding, ProofType as LocalProofType};
 use arm::resource::{Resource, ResourceWitness, ResourceWitnessConsumed};
-use arm::transaction::{Aggregation, Delta, Transaction};
+use arm::transaction::{Delta, Transaction};
 use arm::Digest;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -308,7 +308,7 @@ struct Fixture {
     historical_roots_b64: Vec<String>,
 }
 
-const FIXTURE_FORMAT: &str = "arm-risc0:Transaction(bincode)";
+const FIXTURE_FORMAT: &str = "solana-protocol-adapter:Transaction(borsh)";
 
 /// Generate the Solana PA's test fixtures: proven, aggregated transactions
 /// the integration suite settles.
@@ -407,7 +407,7 @@ struct GenerateArgs {
     #[command(flatten)]
     prover: ProverArgs,
     /// Also write the final transaction's error variants to DIR:
-    /// wrong_root, no_aggregation, garbage_proof, wrong_selector, corrupt_seal,
+    /// wrong_root, short_proof, garbage_proof, wrong_selector, corrupt_seal,
     /// zero_action, foreign_kind_tree and witness_delta.
     #[arg(long, value_name = "DIR")]
     error_variants: Option<PathBuf>,
@@ -453,53 +453,32 @@ enum ForwarderMode {
     TestForwarder(u8),
 }
 
-/// The aggregation carried by a transaction, or a clear error if it has none.
-fn require_aggregation(tx: &Transaction) -> Result<&Aggregation> {
-    tx.aggregation
-        .as_ref()
-        .ok_or_else(|| anyhow!("transaction has no aggregation"))
-}
-
-fn require_aggregation_mut(tx: &mut Transaction) -> Result<&mut Aggregation> {
-    tx.aggregation
-        .as_mut()
-        .ok_or_else(|| anyhow!("transaction has no aggregation"))
-}
-
-/// The verifier selector of a transaction's seal-encoded aggregation proof.
-fn seal_selector(tx: &Transaction) -> Result<[u8; 4]> {
-    let seal: Seal = Seal::try_from_slice(&require_aggregation(tx)?.proof)
+/// The verifier selector of the adapter transaction's aggregation proof.
+fn seal_selector(tx: &adapter::Transaction) -> Result<[u8; 4]> {
+    let seal: Seal = Seal::try_from_slice(&tx.aggregation_proof)
         .context("decode Seal from aggregation proof bytes")?;
     Ok(seal.selector)
 }
 
-/// Flip one bit of a tag of the aggregation instance's first action: its
-/// first created commitment, or its first consumed nullifier when it creates
-/// nothing. The transaction still decodes and settles structurally, but the
-/// journal digest the PA recomputes from the mutated instance no longer
-/// matches the proof, so verification must fail.
-fn mutate_tag_keep_structure(tx: &mut Transaction) -> Result<()> {
-    let instance = &mut require_aggregation_mut(tx)?.instance;
-    let action = instance
+/// Flip one bit of a tag of the first action: its first created commitment,
+/// or its first consumed nullifier when it creates nothing. The transaction
+/// still decodes and settles structurally, but the journal digest the PA
+/// recomputes from the mutated instance no longer matches the proof, so
+/// verification must fail.
+fn mutate_tag_keep_structure(tx: &mut adapter::Transaction) -> Result<()> {
+    let resources = &mut tx
         .actions
         .get_mut(0)
-        .ok_or_else(|| anyhow!("aggregation instance has no actions"))?;
-    let resources = &mut action.resource_instances;
+        .ok_or_else(|| anyhow!("the transaction has no actions"))?
+        .resources;
     let index = resources
         .iter()
-        .position(|resource| !resource.is_consumed())
+        .position(|resource| !resource.consumed)
         .unwrap_or(0);
-    let tag = match resources
+    resources
         .get_mut(index)
         .ok_or_else(|| anyhow!("the first action has no resources"))?
-    {
-        AggregationResourceInstance::Consumed { nullifier, .. } => nullifier,
-        AggregationResourceInstance::Created { commitment, .. } => commitment,
-    };
-
-    let mut bytes = <[u8; 32]>::from(*tag);
-    bytes[0] ^= 1;
-    *tag = Digest::from_bytes(bytes);
+        .tag[0] ^= 1;
     Ok(())
 }
 
@@ -981,7 +960,7 @@ async fn generate_consume_only_transaction(
 }
 
 fn generate_error_variant_fixtures(
-    tx: &Transaction,
+    tx: &adapter::Transaction,
     name: &str,
     selector: &str,
     proof_type: &'static str,
@@ -991,16 +970,14 @@ fn generate_error_variant_fixtures(
     fs::create_dir_all(out_dir)
         .with_context(|| format!("create error variants dir {}", out_dir.display()))?;
 
-    let write_variant = |file_name: &str, variant_tx: &Transaction| -> Result<()> {
-        let tx_bytes = bincode::serialize(variant_tx)
-            .with_context(|| format!("serialize variant tx for {file_name}"))?;
+    let write_variant = |file_name: &str, variant_tx: &adapter::Transaction| -> Result<()> {
         let fixture = Fixture {
             name: name.to_owned(),
             format: FIXTURE_FORMAT,
             aggregation_strategy: "batch",
             aggregation_proof_type: proof_type,
             selector: selector.to_owned(),
-            tx_b64: BASE64.encode(tx_bytes),
+            tx_b64: BASE64.encode(encoded(variant_tx)),
             tx_tampered_b64: String::new(),
             consumed_nullifiers_b64: nullifiers_b64.to_vec(),
             created_commitments_b64: Vec::new(),
@@ -1015,36 +992,28 @@ fn generate_error_variant_fixtures(
 
     {
         let mut wrong_root = tx.clone();
-        let instance = &mut require_aggregation_mut(&mut wrong_root)?.instance;
-        let root = instance
+        wrong_root
             .actions
             .get_mut(0)
-            .and_then(|a| {
-                a.resource_instances.iter_mut().find_map(|r| match r {
-                    AggregationResourceInstance::Consumed {
-                        commitment_tree_root,
-                        ..
-                    } => Some(commitment_tree_root),
-                    AggregationResourceInstance::Created { .. } => None,
-                })
-            })
-            .ok_or_else(|| anyhow!("aggregation instance has no consumed resources"))?;
-        *root = Digest::from_bytes([1u8; 32]);
+            .and_then(|a| a.resources.iter_mut().find(|r| r.consumed))
+            .ok_or_else(|| anyhow!("the first action consumes no resource"))?
+            .commitment_tree_root = [1u8; 32];
         write_variant("wrong_root.json", &wrong_root)?;
     }
 
     {
-        let mut agg_variant = tx.clone();
-        agg_variant.aggregation = None;
-        write_variant("no_aggregation.json", &agg_variant)?;
+        // pa-evm's RiscZeroProofTooShort: an aggregation proof shorter than
+        // a selector.
+        let mut short_proof = tx.clone();
+        short_proof.aggregation_proof.truncate(3);
+        write_variant("short_proof.json", &short_proof)?;
     }
 
     {
         // The fixture's own selector, so the adapter's selector check passes,
         // followed by bytes that do not decode as a seal.
         let mut garbage = tx.clone();
-        require_aggregation_mut(&mut garbage)?.proof =
-            [seal_selector(tx)?.to_vec(), vec![0xDE; 60]].concat();
+        garbage.aggregation_proof = [seal_selector(tx)?.to_vec(), vec![0xDE; 60]].concat();
         write_variant("garbage_proof.json", &garbage)?;
     }
 
@@ -1053,8 +1022,8 @@ fn generate_error_variant_fixtures(
         // first four bytes flipped): the adapter refuses it before it decodes
         // or verifies the seal.
         let mut wrong_selector = tx.clone();
-        let proof = &mut require_aggregation_mut(&mut wrong_selector)?.proof;
-        proof
+        wrong_selector
+            .aggregation_proof
             .get_mut(..4)
             .context("aggregation proof shorter than a selector")?
             .iter_mut()
@@ -1068,17 +1037,17 @@ fn generate_error_variant_fixtures(
         // which must reject it. pi_c[0] lies in the claim digest a mock seal
         // carries, so the mock verifier rejects it as the Groth16 one does.
         let mut corrupt_seal = tx.clone();
-        let aggregation = require_aggregation_mut(&mut corrupt_seal)?;
-        let mut seal = Seal::try_from_slice(&aggregation.proof)
+        let mut seal = Seal::try_from_slice(&corrupt_seal.aggregation_proof)
             .context("decode Seal from aggregation proof bytes")?;
         seal.proof.pi_c[0] ^= 0xff;
-        aggregation.proof = borsh::to_vec(&seal).context("serialize corrupted Seal")?;
+        corrupt_seal.aggregation_proof =
+            borsh::to_vec(&seal).context("serialize corrupted Seal")?;
         write_variant("corrupt_seal.json", &corrupt_seal)?;
     }
 
     {
         let mut zero_action = tx.clone();
-        require_aggregation_mut(&mut zero_action)?.instance.actions = Vec::new();
+        zero_action.actions = Vec::new();
         write_variant("zero_action.json", &zero_action)?;
     }
 
@@ -1087,78 +1056,26 @@ fn generate_error_variant_fixtures(
         // one nor any deployment's: the adapter refuses its root before it
         // verifies the proof.
         let mut foreign_kind_tree = tx.clone();
-        require_aggregation_mut(&mut foreign_kind_tree)?
-            .instance
-            .kind_tree_root = Digest::from_bytes([0x4b; 32]);
+        foreign_kind_tree.kind_tree_root = [0x4b; 32];
         write_variant("foreign_kind_tree.json", &foreign_kind_tree)?;
     }
 
     {
-        // A WELL-FORMED transaction carrying Delta::Witness instead of the
-        // proof (the actual witness the fixture was signed with). It
-        // deserializes cleanly on-chain, so the PA must reject it with its
-        // own witness check — never by crashing while deserializing the
-        // scalar (the k256 stack-overflow class the v2 core split removed).
+        // The delta witness the fixture was signed with in place of its
+        // proof: 32 bytes, no 65-byte signature, pa-evm's
+        // ECDSAInvalidSignatureLength.
         let mut witness_delta = tx.clone();
-        witness_delta.delta_proof = Delta::Witness(
-            arm::delta_proof::DeltaWitness::from_bytes(&Scalar::ONE.to_bytes())
-                .map_err(|e| anyhow!("build witness-delta variant: {e:?}"))?,
-        );
+        witness_delta.delta_proof = Scalar::ONE.to_bytes().to_vec();
         write_variant("witness_delta.json", &witness_delta)?;
     }
 
     Ok(())
 }
 
-/// Every resource of a transaction's aggregation instance, in action order
-/// and each action's list order, the order its settlement processes them:
-/// the single definition of that traversal.
-fn resource_instances(
-    tx: &Transaction,
-) -> Result<impl Iterator<Item = &AggregationResourceInstance>> {
-    Ok(require_aggregation(tx)?
-        .instance
-        .actions
-        .iter()
-        .flat_map(|action| &action.resource_instances))
-}
-
-fn consumed_nullifiers_b64(tx: &Transaction) -> Result<Vec<String>> {
-    Ok(resource_instances(tx)?
-        .filter(|r| r.is_consumed())
-        .map(|c| BASE64.encode(c.tag().as_bytes()))
-        .collect())
-}
-
-/// The created commitments of an aggregated transaction in instance order:
-/// the leaves its settlement appends.
-fn created_commitments(tx: &Transaction) -> Result<Vec<Digest>> {
-    Ok(resource_instances(tx)?
-        .filter(|r| !r.is_consumed())
-        .map(|c| c.tag())
-        .collect())
-}
-
-fn created_commitments_b64(tx: &Transaction) -> Result<Vec<String>> {
-    Ok(created_commitments(tx)?
-        .iter()
-        .map(|c| BASE64.encode(c.as_bytes()))
-        .collect())
-}
-
-fn historical_roots(tx: &Transaction) -> Result<Vec<[u8; 32]>> {
-    let roots: BTreeSet<[u8; 32]> = resource_instances(tx)?
-        .filter_map(|r| r.commitment_tree_root())
-        .filter(|root| *root != INITIAL_ROOT)
-        .map(<[u8; 32]>::from)
-        .collect();
-    Ok(roots.into_iter().collect())
-}
-
-/// Fields every fixture derives from a seal-encoded transaction: the
-/// serialized transaction and a serialized tampered clone (base64), its
-/// consumed nullifiers and historical roots (base64), and the seal's
-/// selector.
+/// Fields every fixture derives from its transaction: the adapter's
+/// transaction and a tampered clone (base64 of their Borsh encodings), the
+/// consumed nullifiers, created commitments and historical roots (base64),
+/// and the seal's selector.
 struct DerivedFixtureFields {
     tx_b64: String,
     tx_tampered_b64: String,
@@ -1168,55 +1085,70 @@ struct DerivedFixtureFields {
     selector: String,
 }
 
-fn derive_fixture_fields(tx: &Transaction) -> Result<DerivedFixtureFields> {
-    let tx_bytes = bincode::serialize(tx).context("serialize tx")?;
+fn derive_fixture_fields(settled: &adapter::Transaction) -> Result<DerivedFixtureFields> {
+    let resources = settled_resources(settled);
+    let tx_bytes = encoded(settled);
     eprintln!("  {} bytes", tx_bytes.len());
 
-    let mut tx_tampered = tx.clone();
+    let mut tx_tampered = settled.clone();
     mutate_tag_keep_structure(&mut tx_tampered)?;
-    let tampered_bytes = bincode::serialize(&tx_tampered).context("serialize tampered tx")?;
 
     let selector = format!(
         "0x{}",
-        hex::encode(seal_selector(tx).context("extract selector from proof")?)
+        hex::encode(seal_selector(settled).context("extract selector from proof")?)
     );
     eprintln!("  selector: {selector}");
 
     Ok(DerivedFixtureFields {
         tx_b64: BASE64.encode(tx_bytes),
-        tx_tampered_b64: BASE64.encode(tampered_bytes),
-        consumed_nullifiers_b64: consumed_nullifiers_b64(tx)?,
-        created_commitments_b64: created_commitments_b64(tx)?,
-        historical_roots_b64: historical_roots(tx)?
+        tx_tampered_b64: BASE64.encode(encoded(&tx_tampered)),
+        consumed_nullifiers_b64: resources
+            .nullifiers
             .iter()
+            .map(|nf| BASE64.encode(nf))
+            .collect(),
+        created_commitments_b64: resources
+            .created
+            .iter()
+            .map(|cm| BASE64.encode(cm))
+            .collect(),
+        historical_roots_b64: resources
+            .consumed_roots
+            .iter()
+            .filter(|root| **root != <[u8; 32]>::from(INITIAL_ROOT))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
             .map(|root| BASE64.encode(root))
             .collect(),
         selector,
     })
 }
 
-/// Seal-encode the aggregation proof, serialize the transaction (and a
-/// tampered clone), extract nullifiers/selector/historical roots, and write
-/// the resulting `Fixture` JSON under `name`.
+/// Convert the transaction to the adapter's, serialize it (and a tampered
+/// clone), extract nullifiers/selector/historical roots, and write the
+/// resulting `Fixture` JSON under `name`. Returns the fixture and the
+/// adapter's transaction.
 fn finalize_and_write_fixture(
-    tx: &mut Transaction,
+    tx: &Transaction,
     out_path: &Path,
     name: String,
-) -> Result<Fixture> {
-    // The client crate's settlement transaction: dev-mode (Fake) receipts
-    // become mock seals for the localnet mock verifier, real Groth16
-    // receipts arm's seal. The fixture is labeled by the seal's selector
+) -> Result<(Fixture, adapter::Transaction)> {
+    // The client crate's conversion: dev-mode (Fake) receipts become mock
+    // seals for the localnet mock verifier, real Groth16 receipts arm's
+    // seal. The fixture is labeled by the seal's selector
     // (aggregation_proof_type, selector).
-    let proof_type = timed_phase("encode_seal", || {
-        *tx = settlement_transaction(tx.clone()).context("encode the aggregation seal")?;
-        Ok(if seal_selector(tx)? == MOCK_SELECTOR {
+    let (settled, proof_type) = timed_phase("convert", || {
+        let settled = adapter::Transaction::try_from(tx)
+            .map_err(|e| anyhow!("convert the transaction: {e}"))?;
+        let proof_type = if seal_selector(&settled)? == MOCK_SELECTOR {
             "mock"
         } else {
             "groth16"
-        })
+        };
+        Ok((settled, proof_type))
     })?;
 
-    let fields = timed_phase("derive_fixture_fields", || derive_fixture_fields(tx))?;
+    let fields = timed_phase("derive_fixture_fields", || derive_fixture_fields(&settled))?;
     let fixture = Fixture {
         name,
         format: FIXTURE_FORMAT,
@@ -1241,7 +1173,7 @@ fn finalize_and_write_fixture(
 
     eprintln!("wrote fixture: {}", out_path.display());
 
-    Ok(fixture)
+    Ok((fixture, settled))
 }
 
 /// Build the compliance witness for the historical-root *committer*
@@ -1365,8 +1297,8 @@ where
     Ok(result)
 }
 
-/// Read a fixture JSON and bincode-decode its transaction.
-fn load_fixture_tx(path: &Path) -> Result<Transaction> {
+/// Read a fixture JSON and decode its adapter transaction.
+fn load_fixture_tx(path: &Path) -> Result<adapter::Transaction> {
     let raw = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let map: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(&raw).context("parsing fixture JSON")?;
@@ -1375,61 +1307,33 @@ fn load_fixture_tx(path: &Path) -> Result<Transaction> {
         .and_then(|v| v.as_str())
         .ok_or_else(|| anyhow!("missing tx_b64 field in {}", path.display()))?;
     let tx_bytes = BASE64.decode(tx_b64).context("decoding tx_b64")?;
-    bincode::deserialize(&tx_bytes).context("deserializing Transaction from bincode")
+    adapter::Transaction::try_from_slice(&tx_bytes).context("decoding the adapter's Transaction")
 }
 
 fn dump_fixture(input: &Path) -> Result<()> {
     let tx = load_fixture_tx(input)?;
 
     eprintln!("Transaction:");
-    match &tx.aggregation {
-        Some(aggregation) => {
-            let instance = &aggregation.instance;
-            eprintln!("  aggregation instance:");
+    eprintln!("  kind_tree_root: {}", hex::encode(&tx.kind_tree_root[..4]));
+    eprintln!("  actions: {}", tx.actions.len());
+    for (ai, action) in tx.actions.iter().enumerate() {
+        eprintln!("  Action {ai}:");
+        for (ri, resource) in action.resources.iter().enumerate() {
+            let (kind, tag) = if resource.consumed {
+                ("consumed", "nf")
+            } else {
+                ("created", "cm")
+            };
             eprintln!(
-                "    compliance_vk: {}",
-                hex::encode(&instance.compliance_vk.as_bytes()[..4])
+                "    resource {ri} ({kind}): {tag}={:02x}{:02x}..., external_payload={}",
+                resource.tag[0],
+                resource.tag[1],
+                resource.app_data.external_payload.len()
             );
-            eprintln!(
-                "    kind_tree_root: {}",
-                hex::encode(&instance.kind_tree_root.as_bytes()[..4])
-            );
-            eprintln!("    actions: {}", instance.actions.len());
-            for (ai, action) in instance.actions.iter().enumerate() {
-                eprintln!("    Action {}:", ai);
-                for (ri, resource) in action.resource_instances.iter().enumerate() {
-                    let (kind, tag) = match resource {
-                        AggregationResourceInstance::Consumed { .. } => ("consumed", "nullifier"),
-                        AggregationResourceInstance::Created { .. } => ("created", "commitment"),
-                    };
-                    let bytes = resource.tag();
-                    let bytes = bytes.as_bytes();
-                    eprintln!(
-                        "      resource {ri} ({kind}): {tag}={:02x}{:02x}..., external_payload={}",
-                        bytes[0],
-                        bytes[1],
-                        resource.app_data().external_payload.len()
-                    );
-                }
-            }
-            eprintln!("  aggregation proof: {} bytes", aggregation.proof.len());
-        }
-        None => {
-            let actions = tx.actions.as_deref().unwrap_or(&[]);
-            eprintln!("  actions (unaggregated): {}", actions.len());
-            for (ai, action) in actions.iter().enumerate() {
-                eprintln!(
-                    "  Action {}: logic_verifier_inputs: {}",
-                    ai,
-                    action.logic_verifier_inputs.len()
-                );
-            }
         }
     }
-    eprintln!(
-        "  delta_proof: {:?}",
-        std::mem::discriminant(&tx.delta_proof)
-    );
+    eprintln!("  delta proof: {} bytes", tx.delta_proof.len());
+    eprintln!("  aggregation proof: {} bytes", tx.aggregation_proof.len());
     Ok(())
 }
 
@@ -1603,7 +1507,11 @@ async fn generate_fixture(shape: ShapeCommand) -> Result<()> {
             generate_historical_root_consumer_transaction(
                 &prover,
                 &read_fixture_name(committer)?,
-                &created_commitments(&load_fixture_tx(committer)?)?,
+                &settled_resources(&load_fixture_tx(committer)?)
+                    .created
+                    .into_iter()
+                    .map(Digest::from_bytes)
+                    .collect::<Vec<_>>(),
             )
             .await?
         }
@@ -1635,7 +1543,7 @@ async fn generate_fixture(shape: ShapeCommand) -> Result<()> {
             .map_err(|e| anyhow!("verify aggregated proof: {e:?}"))
     })?;
 
-    let fixture = finalize_and_write_fixture(&mut tx, out_path, name.to_string())?;
+    let (fixture, settled) = finalize_and_write_fixture(&tx, out_path, name.to_string())?;
 
     if matches!(shape, ShapeCommand::TransferShape { .. }) {
         check_transfer_shape_wire_size(&fixture.tx_b64)?;
@@ -1644,7 +1552,7 @@ async fn generate_fixture(shape: ShapeCommand) -> Result<()> {
     if let Some(dir) = error_variants.as_deref() {
         timed_phase("write_error_variants", || {
             generate_error_variant_fixtures(
-                &tx,
+                &settled,
                 &fixture.name,
                 &fixture.selector,
                 fixture.aggregation_proof_type,

@@ -1,5 +1,5 @@
 /**
- * `settle` with inline transaction data, and the double-spend rejection.
+ * `execute` with the transaction inline, and the double-spend rejection.
  * The before hook settles the resubmitted fixture unless it is settled
  * already, and the duplicate test re-submits its nullifiers.
  */
@@ -10,8 +10,10 @@ import {
   DUMMY_ROOT_MARKER,
   deriveNullifierAccounts,
   buildSettleRemainingAccounts,
+  sendRawExecute,
   settleBuilder,
   settleFromTxDataBuilder,
+  transactionOf,
   useAdapterSuite,
 } from "./utils/adapterSuite";
 
@@ -24,25 +26,23 @@ describe("protocol-adapter (Direct settle & duplicate nullifier)", () => {
     await settleFixture("batch_groth16_resubmitted.json");
   });
 
-  it("rejects garbage transaction_data via settle", async () => {
-    const payer = await funder.fresh(2);
-
-    await assertFails(
-      settleBuilder(payer.publicKey, Buffer.from([0, 1, 2, 3]))
-        .signers([payer])
-        .rpc(),
-      { program, error: "InvalidTransactionData" },
-    );
+  it("rejects garbage calldata via execute", async () => {
+    // Anchor decodes the argument before anything else, as pa-evm's calldata
+    // is decoded before `execute` runs.
+    await assertFails(sendRawExecute(await funder.fresh(2), Buffer.from([0, 1, 2, 3])), {
+      program,
+      error: "InstructionDidNotDeserialize",
+    });
   });
 
-  it("rejects empty transaction (zero actions) via settle", async () => {
+  it("rejects empty transaction (zero actions) via execute", async () => {
     const payer = await funder.fresh(2);
 
     // The fixture's aggregated transaction with its instance's action list
     // emptied (fixture-gen's zero_action.json error variant, SEC-006
     // regression): deserializes cleanly, rejected as pa-evm's
     // EmptyTransactionNotAllowed.
-    const emptyTx = Buffer.from((await loadFixture("zero_action.json")).tx_b64, "base64");
+    const emptyTx = transactionOf((await loadFixture("zero_action.json")).tx_b64);
 
     await assertFails(settleBuilder(payer.publicKey, emptyTx).signers([payer]).rpc(), {
       program,
@@ -50,7 +50,7 @@ describe("protocol-adapter (Direct settle & duplicate nullifier)", () => {
     });
   });
 
-  it("rejects duplicate nullifier (double-spend) via settle_from_txdata", async () => {
+  it("rejects duplicate nullifier (double-spend) via execute_from_txdata", async () => {
     // The before hook consumed the fixture's nullifiers. Re-uploading the same tx
     // to a fresh TxData and trying to settle must fail at nullifier creation
     // because those nullifier PDAs already exist.

@@ -1,10 +1,10 @@
 {
   "name": "batch_groth16_rejected",
-  "format": "arm-risc0:Transaction(bincode)",
+  "format": "solana-protocol-adapter:Transaction(borsh)",
   "aggregation_strategy": "batch",
   "aggregation_proof_type": "groth16",
   "selector": "0xe71e6620",
-  "tx_b64": "AAEAAABBAAAAAAAAAN3r1JRGQMqmMEfjhsrFL4JpSoGs8vtmLA0cM8gH35z6MBrh266ThcMLijPRNJCXha4/jJnDaI0TcAd2KVFyZu8cAAEEAQAAAAAAAOceZiAv1Imn1ft9g8c9UULKVdo30luU/KJg2UhPJamOrc1VYhZUHrKIt2v3Cq4TnRB1+Ke+vgjzBL53b7pqQij5xD0EKfZo2GZwj/o3OWks+aX4rF/S3xQMW4LWpq2jjtLmFbwV35s6SpOnhSUIN30v5RROlKjKLNwxZ2W7lrS4klOcdhJgintL5uxOL044QTswiNNzhZTXiXygHif2+1LgytfHByCvFgnA1dMz56EgMqqTHTM7LoxHKgTmdEDmk8fkdrYeDGc79gked+XCSXHx6V8yfLG+a6I0IvXR08K0wwcyEQvSJD/wDkKhuO/cRES+jU6fdpTZrzeSwwZRqGYH5V5HI+Ad2nNhHfQ+9Y5CcTP4/d7XOibguLlQpha+sjGM23bMHS+DhEXbeuxDHfnuiocfQOeqXgZPwFZjPvjGD6t7BgAAAAAAAAAA",
+  "tx_b64": "AAAAAEEAAADd69SURkDKpjBH44bKxS+CaUqBrPL7ZiwNHDPIB9+c+jAa4duuk4XDC4oz0TSQl4WuP4yZw2iNE3AHdilRcmbvHAQBAADnHmYgH1J1/udm/aM8ec4ppkIQzMAeXHSNLNw1ejnQ6DN+Yi4RBc0LbqwArFuYacHWAO0o3YhziURtaQxSv7BEXAbzBQkrvWtzqkxFqIqPUlNdUsLEaD205LeiQzVhbVEP8HMcKIfn/08FFcg1QnQhwmWcQpfJKVW0akM2Ewmn2Dm8n0MU6iMyv8XVzCNti0hTJ/NywBfpOJKe2elomWGKeoMo/hgHqBHktQuWMDzd0d9tzCRCK91VqnbTl9eUKCeKguL1I4b0OxOtbj1/ejcei4X0QpT41G4tMrKSmMc3k284XpkN8nI3XJNIpmie4KLDlNkpzx3BorS/jcSXO453JOo2OcwdL4OERdt67EMd+e6Khx9A56peBk/AVmM++MYPq3sG",
   "tx_tampered_b64": "",
   "consumed_nullifiers_b64": [
     "n0wfvxh2kMl9zj6hdi52glkAtLYZS4+KD2srn5Q2c6U="

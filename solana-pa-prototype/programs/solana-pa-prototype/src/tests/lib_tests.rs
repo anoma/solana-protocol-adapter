@@ -1,6 +1,4 @@
 use crate::state::{PAStateAccount, TxDataAccount, MAX_EXPIRY_SLOTS, MIN_EXPIRY_SLOTS};
-use crate::tests::utils::create_minimal_transaction;
-use arm_core::transaction::Transaction;
 use arm_core::Digest;
 
 mod fixture_tests {
@@ -18,15 +16,6 @@ mod fixture_tests {
 
         let deserialized: Digest = bincode::deserialize(&serialized).unwrap();
         assert_eq!(digest, deserialized);
-    }
-
-    #[test]
-    fn test_transaction_bincode_roundtrip() {
-        let tx = create_minimal_transaction();
-        let serialized = bincode::serialize(&tx).unwrap();
-        let deserialized: Transaction = bincode::deserialize(&serialized).unwrap();
-
-        assert_eq!(tx, deserialized);
     }
 }
 

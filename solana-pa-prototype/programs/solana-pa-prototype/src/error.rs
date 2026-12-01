@@ -1,7 +1,6 @@
 //! Error types for the Protocol Adapter.
 
 use anchor_lang::prelude::*;
-use arm_solana::SolanaArmError;
 
 /// Protocol Adapter errors.
 #[error_code]
@@ -47,10 +46,12 @@ pub enum PAError {
     InvalidProof,
     #[msg("Verifier router call failed (verifier may be estopped)")]
     VerifierRouterFailed,
-    #[msg("Aggregation required: non-aggregated proofs not enabled")]
-    AggregationRequired,
     #[msg("Proof selector does not match expected selector")]
     RiscZeroVerifierSelectorMismatch,
+    /// pa-evm's `RiscZeroProofTooShort`: the proof is shorter than the four
+    /// bytes of a selector.
+    #[msg("The aggregation proof is shorter than a RISC Zero verifier selector")]
+    RiscZeroProofTooShort,
 
     // External call errors
     #[msg("Invalid external call blob encoding")]
@@ -60,21 +61,21 @@ pub enum PAError {
     #[msg("External call output verification failed")]
     ForwarderCallOutputMismatch,
 
-    // Delta proof errors
-    #[msg("Delta proof verification failed")]
-    DeltaProofVerificationFailed,
+    // Delta proof errors: pa-evm's `DeltaProof`, and OpenZeppelin's
+    // `ECDSA.recover` it calls.
     #[msg("Delta mismatch: transaction is not balanced")]
     DeltaMismatch,
-    #[msg("Invalid delta proof format")]
-    InvalidDeltaProof,
     #[msg("Delta point not on secp256k1 curve")]
     PointNotOnCurve,
-    #[msg("Expected delta proof, got witness")]
-    ExpectedDeltaProof,
-
-    // Aggregation instance binding errors
-    #[msg("Aggregation instance compliance VK does not match the compliance circuit VK")]
-    ComplianceVkMismatch,
+    /// No key is recovered from the delta proof.
+    #[msg("The delta proof is no ECDSA signature a key is recovered from")]
+    ECDSAInvalidSignature,
+    /// The delta proof is not 65 bytes.
+    #[msg("The delta proof is not a 65-byte ECDSA signature")]
+    ECDSAInvalidSignatureLength,
+    /// The delta proof's `s` is above half the group order: malleable.
+    #[msg("The delta proof's s is above half the secp256k1 group order")]
+    ECDSAInvalidSignatureS,
     /// pa-evm's `UnacceptedKindTreeRoot`.
     #[msg("The transaction's kind tree root is neither the stored one nor the empty kind tree's")]
     UnacceptedKindTreeRoot,
@@ -142,18 +143,8 @@ pub enum PAError {
     // Upgrades
     #[msg("Buffer is not a loader buffer holding a program")]
     InvalidUpgradeBuffer,
-}
-
-impl From<SolanaArmError> for PAError {
-    fn from(e: SolanaArmError) -> Self {
-        match e {
-            SolanaArmError::MissingAggregation => PAError::AggregationRequired,
-            SolanaArmError::AmbiguousTransaction => PAError::InvalidTransactionData,
-            SolanaArmError::ExpectedDeltaProof => PAError::ExpectedDeltaProof,
-            SolanaArmError::InvalidDeltaProof => PAError::InvalidDeltaProof,
-            SolanaArmError::DeltaPointNotOnCurve => PAError::PointNotOnCurve,
-            SolanaArmError::DeltaProofVerificationFailed => PAError::DeltaProofVerificationFailed,
-            SolanaArmError::DeltaMismatch => PAError::DeltaMismatch,
-        }
-    }
+    /// OpenZeppelin Initializable's `InvalidInitialization`: the adapter is
+    /// already initialized.
+    #[msg("The protocol adapter is already initialized")]
+    InvalidInitialization,
 }

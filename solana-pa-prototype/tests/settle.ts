@@ -3,7 +3,7 @@
  * the re-initialization guard, and the rejections that fire before any
  * nullifier is consumed.
  */
-import { AccountMeta, PublicKey, SystemProgram, Keypair, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
+import { AccountMeta, PublicKey, Keypair, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
 import { assert } from "chai";
 import { SCHEMA_VERSION } from "../client/constants";
 import { type Fixture, loadFixture, createdCommitmentsOf as commitmentsOf, tamperedTxOf } from "./utils/fixtures";
@@ -21,6 +21,7 @@ import {
   buildInitialize,
   assertFixtureUnsettled,
   buildSettleRemainingAccounts,
+  EMPTY_TRANSACTION,
   settleBuilder,
   settleFromTxDataBuilder,
   useAdapterSuite,
@@ -64,7 +65,13 @@ describe("settlement", () => {
     it("holds a variable-depth tree whose frontier matches its depth", async () => {
       const state = await program.account.paStateAccount.fetch(paState);
       assert.equal(state.schemaVersion, SCHEMA_VERSION, "the adapter carries SCHEMA_VERSION");
-      assert.isAtLeast(state.currentDepth, 1, "Tree depth should be at least 1");
+      // The tree grows a level when a leaf fills it: its depth is the bit
+      // length of its leaf count, 0 for the empty tree.
+      assert.equal(
+        state.currentDepth,
+        state.nextIndex.bitLength(),
+        `a tree of ${state.nextIndex} leaves has depth ${state.nextIndex.bitLength()}`,
+      );
       assert.equal(state.frontier.length, state.currentDepth, "Frontier length should equal current depth");
     });
 
@@ -84,21 +91,26 @@ describe("settlement", () => {
       );
     });
 
-    it("rejects Delta::Witness (balance conservation bypass attempt)", async () => {
-      // A WELL-FORMED transaction carrying Delta::Witness — the fixture's
-      // aggregated transaction with its delta proof replaced by the actual
-      // delta witness (fixture-gen's witness_delta.json error variant). It
-      // deserializes cleanly, so the rejection must come from the PA's own
-      // witness check — a clean ExpectedDeltaProof, never a crash. A witness
-      // scalar is prover-side private data; deserializing it on-chain must
-      // never execute curve arithmetic (the k256 stack-overflow class).
+    it("rejects the delta witness in place of the proof (balance conservation bypass attempt)", async () => {
+      // The fixture's transaction with its delta proof replaced by the
+      // 32-byte delta witness it was signed with (fixture-gen's
+      // witness_delta.json error variant): no 65-byte signature, so pa-evm's
+      // ECDSA.recover refuses it, ECDSAInvalidSignatureLength, before any
+      // curve arithmetic. As in pa-evm, the delta proof is checked after the
+      // actions, so the settlement gets the variant's nullifier markers.
       const fx = await loadFixture("witness_delta.json");
       const txWitness = Buffer.from(fx.tx_b64, "base64");
 
-      await assertFails(settleViaTxData(txWitness, { newRootMarker: DUMMY_ROOT_MARKER }), {
-        program,
-        error: "ExpectedDeltaProof",
-      });
+      await assertFails(
+        settleViaTxData(txWitness, {
+          nullifierAccounts: deriveNullifierAccounts(fx.consumed_nullifiers_b64),
+          newRootMarker: DUMMY_ROOT_MARKER,
+        }),
+        {
+          program,
+          error: "ECDSAInvalidSignatureLength",
+        },
+      );
     });
 
     it("rejects a tampered tx (proof binding)", async () => {
@@ -188,11 +200,13 @@ describe("settlement", () => {
 
   describe("protocol-adapter (Re-initialization guard)", () => {
     it("rejects re-initialization of PAState", async () => {
-      // The suite initialized PAState before the file's tests.
-      // A second initialize call must fail because the account already exists.
+      // The suite initialized PAState before the file's tests. A second
+      // initialize fails as OpenZeppelin's `initializer` refuses one on
+      // pa-evm, whoever signs it.
       await assertFails(buildInitialize(provider.wallet.publicKey).rpc(), {
-        program: SystemProgram.programId,
-        code: 0,
+        program,
+        error: "InvalidInitialization",
+        account: "pa_state",
       });
     });
   });
@@ -204,7 +218,7 @@ describe("settlement", () => {
       const fakeRouter = Keypair.generate().publicKey;
 
       await assertFails(
-        settleBuilder(payer.publicKey, Buffer.from([0, 1, 2, 3]), [], false)
+        settleBuilder(payer.publicKey, EMPTY_TRANSACTION, [], false)
           .accountsPartial({ verifierRouterProgram: fakeRouter })
           .signers([payer])
           .rpc(),
@@ -283,8 +297,8 @@ describe("settlement", () => {
       await expectSettleError("wrong_root.json", "NonExistingRoot");
     });
 
-    it("rejects AggregationRequired (no aggregation proof)", async () => {
-      await expectSettleError("no_aggregation.json", "AggregationRequired");
+    it("rejects RiscZeroProofTooShort (an aggregation proof shorter than a selector)", async () => {
+      await expectSettleError("short_proof.json", "RiscZeroProofTooShort");
     });
   });
 });

@@ -23,7 +23,7 @@ import {
   unpauseAdapter,
   upgradeAdapter,
 } from "../../client/instructions";
-import { VERIFIER_ROUTER_ID, getVerifierEntryPda } from "../../client/verifier";
+import { VERIFIER_ROUTER_ID, getRouterPda, getVerifierEntryPda } from "../../client/verifier";
 import { createdCommitmentsOf, loadPreviousFixture, parseSelectorFromFixture } from "../utils/fixtures";
 import { assertFails, randomRef, sendSettlementV1, uploadTxData } from "../utils/helpers";
 import { predictRootMarkerPda } from "../utils/merkle";
@@ -34,7 +34,6 @@ import {
   paState,
   program,
   provider,
-  settleFromTxDataBuilder,
   upgradeThroughProgram,
   useAdapterSuite,
   verifierForSelector,
@@ -87,20 +86,23 @@ describe("protocol-adapter (upgraded in place from schema 4)", () => {
       authority,
       Buffer.from(previousFixture.tx_b64, "base64"),
     );
-    // The v1 transaction's header carries the compute budget and heap frame.
-    const settle = await settleFromTxDataBuilder(
-      authority.publicKey,
-      uploadId,
-      txData,
-      await predictRootMarkerPda(previous as any, paState, createdCommitmentsOf(previousFixture)),
-      deriveNullifierAccounts(previousFixture.consumed_nullifiers_b64),
-      true,
-      {
-        program: previous,
+    // The previous build's own settlement instruction; the v1 transaction's
+    // header carries the compute budget and heap frame.
+    const settle = await previous.methods
+      .settleFromTxdata(uploadId)
+      .accountsPartial({
+        paState,
+        txData,
+        authority: authority.publicKey,
+        systemProgram: SystemProgram.programId,
+        newRootMarker: await predictRootMarkerPda(previous as any, paState, createdCommitmentsOf(previousFixture)),
+        verifierRouterProgram: VERIFIER_ROUTER_ID,
+        router: getRouterPda()[0],
         verifierEntry: previousVerifierEntry,
         verifierProgram: verifierForSelector(previousSelector).program,
-      },
-    ).instruction();
+      })
+      .remainingAccounts(deriveNullifierAccounts(previousFixture.consumed_nullifiers_b64))
+      .instruction();
     await sendSettlementV1(provider, [settle], [authority]);
     await previous.methods
       .txdataClose(uploadId)

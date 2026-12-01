@@ -14,9 +14,13 @@ fn fake_aggregation() -> Aggregation {
     }
 }
 
+fn prepare(aggregation: &Aggregation) -> Result<crate::groth16::PreparedProof, PAError> {
+    prepare_proof_for_verification(&aggregation.proof, &aggregation.instance)
+}
+
 #[test]
 fn test_prepare_proof_accepts_batch_discriminant() {
-    let prepared = prepare_proof_for_verification(&fake_aggregation()).unwrap();
+    let prepared = prepare(&fake_aggregation()).unwrap();
     let expected: [u8; 32] = BATCH_AGGREGATION_VK.into();
     assert_eq!(prepared.image_id, expected);
 }
@@ -25,12 +29,12 @@ fn test_prepare_proof_accepts_batch_discriminant() {
 fn test_prepare_proof_invalid_bytes() {
     let mut aggregation = fake_aggregation();
     aggregation.proof = vec![0xFF, 0xFF, 0xFF];
-    assert!(prepare_proof_for_verification(&aggregation).is_err());
+    assert!(prepare(&aggregation).is_err());
 }
 
 #[test]
 fn test_selector_extraction_from_aggregation_proof() {
-    let prepared = prepare_proof_for_verification(&fake_aggregation()).unwrap();
+    let prepared = prepare(&fake_aggregation()).unwrap();
     assert_eq!(
         prepared.seal.selector, FAKE_SELECTOR,
         "Selector should be extracted correctly"
@@ -56,7 +60,11 @@ fn the_selector_check_rejects_another_selector() {
 #[test]
 fn the_selector_check_rejects_a_proof_shorter_than_a_selector() {
     let result = check_selector(&FAKE_SELECTOR[..3], FAKE_SELECTOR);
-    assert!(matches!(result, Err(PAError::InvalidProof)), "{result:?}");
+    // pa-evm's `require(proof.length >= 4, RiscZeroProofTooShort())`.
+    assert!(
+        matches!(result, Err(PAError::RiscZeroProofTooShort)),
+        "{result:?}"
+    );
 }
 
 /// The journal digest must be the sha256 of the instance's journal encoding,
@@ -64,11 +72,11 @@ fn the_selector_check_rejects_a_proof_shorter_than_a_selector() {
 #[test]
 fn test_journal_digest_binds_instance() {
     let aggregation = fake_aggregation();
-    let prepared = prepare_proof_for_verification(&aggregation).unwrap();
+    let prepared = prepare(&aggregation).unwrap();
 
     let mut mutated = aggregation.clone();
     mutated.instance.actions[0].action_tree_root = arm_core::Digest::from_bytes([0xEE; 32]);
-    let prepared_mutated = prepare_proof_for_verification(&mutated).unwrap();
+    let prepared_mutated = prepare(&mutated).unwrap();
 
     assert_ne!(
         prepared.journal_digest, prepared_mutated.journal_digest,

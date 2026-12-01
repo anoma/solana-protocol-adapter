@@ -120,17 +120,18 @@ pub mod settle;
 pub mod state;
 #[cfg(test)]
 mod tests;
+pub mod transaction;
 pub mod types;
 mod u256;
 pub mod upgrade;
 
 use arm_core::aggregation_instance::AggregationResourceInstance;
-use arm_core::transaction::{Delta, Transaction};
 pub use error::PAError;
 use events::event_discriminator;
 use groth16::{check_selector, prepare_proof_for_verification};
 use merkle::{required_depth_for_leaves, EMPTY_TREE_ROOT_INITIAL, MAX_TREE_DEPTH};
 use state::*;
+pub use transaction::Transaction;
 pub use u256::U256;
 
 #[program]
@@ -161,9 +162,18 @@ pub mod protocol_adapter {
             !verifier_paused(&ctx.accounts.verifier_entry)?,
             PAError::RiscZeroVerifierPaused
         );
-        ctx.accounts
-            .pa_state
-            .set_inner(PAStateAccount::running(ctx.bumps.pa_state, initial_owner));
+        let pa_state = ctx.accounts.pa_state.to_account_info();
+        marker::create_or_adopt_pda(
+            &crate::ID,
+            &[PA_STATE_SEED, &[ctx.bumps.pa_state]],
+            &ctx.accounts.payer.to_account_info(),
+            &pa_state,
+            &ctx.accounts.system_program.to_account_info(),
+            PAStateAccount::INITIAL_SPACE,
+            Rent::get()?.minimum_balance(PAStateAccount::INITIAL_SPACE),
+        )?;
+        PAStateAccount::running(ctx.bumps.pa_state, initial_owner)
+            .try_serialize(&mut &mut pa_state.try_borrow_mut_data()?[..])?;
         upgrade::hand_upgrade_authority_to_program(
             &crate::ID,
             ctx.bumps.upgrade_authority,
@@ -195,15 +205,13 @@ pub mod protocol_adapter {
         Ok(())
     }
 
-    /// Settle a transaction: verify proofs, update commitment tree, mark nullifiers.
-    pub fn settle<'info>(
-        ctx: Context<'info, Settle<'info>>,
-        transaction_data: Vec<u8>,
+    /// pa-evm's `execute(transaction)`: verify the transaction's proofs,
+    /// record its nullifiers and commitments, run its forwarder calls.
+    pub fn execute<'info>(
+        ctx: Context<'info, Execute<'info>>,
+        transaction: Transaction,
     ) -> Result<()> {
         require!(!ctx.accounts.pa_state.paused, PAError::EnforcedPause);
-
-        let tx: Transaction = bincode::deserialize(&transaction_data)
-            .map_err(|_| error!(PAError::InvalidTransactionData))?;
 
         let pa_state_info = ctx.accounts.pa_state.to_account_info();
         let payer = ctx.accounts.payer.to_account_info();
@@ -214,7 +222,7 @@ pub mod protocol_adapter {
 
         execute_settlement(
             &mut ctx.accounts.pa_state,
-            &tx,
+            &transaction,
             SettlementAccounts {
                 pa_state: pa_state_info,
                 payer,
@@ -378,8 +386,8 @@ pub mod protocol_adapter {
     }
 
     /// Execute settlement from a TxData account.
-    pub fn settle_from_txdata<'info>(
-        ctx: Context<'info, SettleFromTxData<'info>>,
+    pub fn execute_from_txdata<'info>(
+        ctx: Context<'info, ExecuteFromTxData<'info>>,
         upload_id: u64,
     ) -> Result<()> {
         require!(!ctx.accounts.pa_state.paused, PAError::EnforcedPause);
@@ -389,7 +397,7 @@ pub mod protocol_adapter {
         let clock = Clock::get()?;
         require!(clock.slot <= txdata.expires_slot, PAError::TxDataExpired);
 
-        let tx: Transaction = bincode::deserialize(&txdata.payload[..txdata.written_len as usize])
+        let tx = Transaction::try_from_slice(&txdata.payload[..txdata.written_len as usize])
             .map_err(|_| error!(PAError::InvalidTransactionData))?;
 
         let pa_state_info = ctx.accounts.pa_state.to_account_info();
@@ -424,7 +432,7 @@ pub mod protocol_adapter {
 
     /// Pause settlement. Mirrors pa-evm's `pause()`: owner-only, refused
     /// while already paused (`EnforcedPause`), announced with `Paused`.
-    /// While paused, `settle` and `settle_from_txdata` refuse every
+    /// While paused, `execute` and `execute_from_txdata` refuse every
     /// transaction; nothing else is gated.
     ///
     /// A permanent shutdown is a pause followed by `renounce_ownership`, as
@@ -777,14 +785,15 @@ struct SettlementAccounts<'a, 'info> {
     events: events::EventCpi<'info>,
 }
 
-/// Shared settlement logic for settle and settle_from_txdata, in pa-evm's
+/// Shared settlement logic for execute and execute_from_txdata, in pa-evm's
 /// `execute` order. For each action, pa-evm's `_processAction`: each
 /// resource, in the order of the action's `resource_instances`, is checked
 /// against the denylist for its kind; a consumed one's root is checked to be
 /// historical and its nullifier is recorded, a created one's commitment is
 /// added to the tree; then its forwarder calls run and its payload events are
-/// emitted; then the action's ActionExecuted. After the actions the delta
-/// proof is verified, then the aggregation proof's selector is checked and
+/// emitted; then the action's ActionExecuted; then its delta is checked to be
+/// on the curve, as pa-evm adds it to the transaction delta. After the
+/// actions the delta proof is verified, then the aggregation proof's selector is checked and
 /// the RISC Zero proof verified; if any commitment was added the tree's root
 /// is computed and recorded with CommitmentTreeRootAdded, and
 /// TransactionExecuted closes the settlement.
@@ -796,33 +805,13 @@ fn execute_settlement(
     let pa_state_key = accounts.pa_state.key;
     let events = &accounts.events;
 
-    // The instance is the only proof-backed source of settlement data;
-    // `require_aggregation` also rejects the ambiguous shape carrying both
-    // base actions and an aggregation.
-    let aggregation = tx
-        .aggregation
-        .as_ref()
-        .ok_or_else(|| error!(PAError::AggregationRequired))?;
-    let instance = arm_solana::journal::require_aggregation(tx).map_err(PAError::from)?;
-
-    // A witness delta is prover-side private data; settling it would both
-    // leak it on-chain and prove nothing. Reject before any other work.
-    let delta_proof = match &tx.delta_proof {
-        Delta::Proof(proof) => proof,
-        Delta::Witness(_) => return Err(error!(PAError::ExpectedDeltaProof)),
-    };
+    // The statement the aggregation proof proves: the settlement acts on
+    // nothing else.
+    let instance = &tx.instance()?;
 
     require!(
         !instance.actions.is_empty(),
         PAError::EmptyTransactionNotAllowed
-    );
-
-    // The aggregation guest verifies compliance proofs against whatever
-    // compliance VK the prover supplied; pinning it here is what ties the
-    // settlement to *the* compliance circuit.
-    require!(
-        instance.compliance_vk == arm_core::constants::COMPLIANCE_VK,
-        PAError::ComplianceVkMismatch
     );
     require!(
         state.is_kind_tree_root_accepted(&instance.kind_tree_root.into()),
@@ -894,15 +883,16 @@ fn execute_settlement(
         })?;
 
         events.emit(&executed)?;
+        // pa-evm adds the action's delta to the transaction delta here.
+        transaction::require_delta_on_curve(action)?;
     }
 
     // pa-evm's `_verifyGlobalProofs`: the delta proof, then the aggregation
     // proof's selector, then the proof.
-    arm_solana::delta::verify_delta_proof_with_instance(delta_proof, instance)
-        .map_err(PAError::from)?;
+    let transaction_id = transaction::verify_delta_proof(&tx.delta_proof, instance)?;
 
-    check_selector(&aggregation.proof, RISC_ZERO_VERIFIER_SELECTOR)?;
-    let prepared = prepare_proof_for_verification(aggregation)?;
+    check_selector(&tx.aggregation_proof, RISC_ZERO_VERIFIER_SELECTOR)?;
+    let prepared = prepare_proof_for_verification(&tx.aggregation_proof, instance)?;
 
     msg!("Verifying aggregated proof via verifier_router");
     let verifier = &accounts.verifier;
@@ -945,25 +935,24 @@ fn execute_settlement(
         events.emit(&CommitmentTreeRootAdded { root: new_root })?;
     }
 
-    events.emit(&TransactionExecuted {
-        transaction_id: arm_solana::delta::compute_delta_msg_hash(
-            &arm_solana::delta::collect_roots(instance),
-        ),
-    })?;
+    events.emit(&TransactionExecuted { transaction_id })?;
     Ok(())
 }
 
 #[event_cpi]
 #[derive(Accounts)]
 pub struct Initialize<'info> {
+    /// CHECK: The state account, which the seeds pin and `initialize`
+    /// creates. As OpenZeppelin's `initializer`, an existing one refuses a
+    /// second initialize, whoever signs it: the check comes before the
+    /// signer's.
     #[account(
-        init,
-        payer = payer,
-        space = PAStateAccount::INITIAL_SPACE, // Variable-depth tree starts at depth 0
+        mut,
         seeds = [PA_STATE_SEED],
-        bump
+        bump,
+        constraint = pa_state.owner != &crate::ID @ PAError::InvalidInitialization
     )]
-    pub pa_state: Account<'info, PAStateAccount>,
+    pub pa_state: UncheckedAccount<'info>,
 
     #[account(mut)]
     pub payer: Signer<'info>,
@@ -1118,7 +1107,7 @@ pub struct VerifierPauseStatus<'info> {
 
 #[event_cpi]
 #[derive(Accounts)]
-pub struct Settle<'info> {
+pub struct Execute<'info> {
     #[account(
         mut,
         seeds = [PA_STATE_SEED],
@@ -1156,7 +1145,7 @@ pub struct Settle<'info> {
 #[event_cpi]
 #[derive(Accounts)]
 #[instruction(upload_id: u64)]
-pub struct SettleFromTxData<'info> {
+pub struct ExecuteFromTxData<'info> {
     #[account(
         mut,
         seeds = [PA_STATE_SEED],

@@ -30,7 +30,7 @@ pub fn derive_root_pda(
 
 /// Create a root marker PDA for a newly produced root, adopting a
 /// System-owned empty placeholder at that address if one already exists
-/// (see `create_or_adopt_marker`).
+/// (see `create_or_adopt_pda`).
 ///
 /// # Errors
 /// * `PAError::RootPdaMismatch` - Provided marker doesn't match expected PDA
@@ -67,12 +67,13 @@ pub fn create_root_marker<'info>(
         &[bump],
     ];
 
-    crate::marker::create_or_adopt_marker(
+    crate::marker::create_or_adopt_pda(
         program_id,
         signer_seeds,
         payer,
         marker,
         system_program,
+        0, // existence alone is the record
         lamports,
     )
 }

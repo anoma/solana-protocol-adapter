@@ -131,7 +131,7 @@ if wanted batch_groth16_resubmitted.json; then gen batch "$OUT_DIR/batch_groth16
 
 # Never settled: rejections that fail after the nullifiers are recorded need
 # them unspent. The error variants are mutations of this transaction.
-if wanted batch_groth16_rejected.json wrong_root.json no_aggregation.json garbage_proof.json wrong_selector.json \
+if wanted batch_groth16_rejected.json wrong_root.json short_proof.json garbage_proof.json wrong_selector.json \
   corrupt_seal.json zero_action.json foreign_kind_tree.json witness_delta.json; then
   gen batch --error-variants "$OUT_DIR" "$OUT_DIR/batch_groth16_rejected.json"
 fi

@@ -312,7 +312,7 @@ export async function waitForSlotPast(
   throw new Error(`Timed out waiting for slot past ${targetSlot} after ${timeoutMs}ms`);
 }
 
-/** The heap frame settlement needs: bincode-deserializing an ARM transaction overruns the default 32 KiB. */
+/** The heap frame settlement needs: the client requests it for every settlement (anoma-pa-solana-client's `SETTLE_HEAP_FRAME_BYTES`). */
 export const SETTLE_HEAP_FRAME_BYTES = 256 * 1024;
 
 /** The compute limit a submitter's settlement transaction states (anoma-pa-solana-client's `SETTLE_COMPUTE_UNIT_LIMIT`). */
