@@ -433,9 +433,9 @@ dependencies = [
 
 [[package]]
 name = "anoma-pa-solana-client"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fadcc102ce8dd0363ca47a072987685d08a89f3e3188086842932d074bd75cc7"
+checksum = "2dbc71dd23d75953d8ff4802d254260abeac7fa152a5315fa43093fd94e98ad1"
 dependencies = [
  "anchor-lang",
  "anoma-rm-risc0",
