@@ -8,9 +8,11 @@ use anchor_lang::prelude::*;
 use arm_core::aggregation_instance::{
     ActionAggregated, AggregationInstance, AggregationResourceInstance,
 };
-use arm_core::delta_proof::{SECP256K1_HALF_ORDER, SECP256K1_ORDER};
+use arm_core::delta_proof::SECP256K1_HALF_ORDER;
 use arm_core::logic_instance;
+use arm_core::utils::{bytes_to_words, words_to_bytes};
 use arm_core::Digest;
+use solana_secp256k1::Secp256k1;
 use solana_secp256k1_recover::secp256k1_recover;
 
 use crate::error::PAError;
@@ -163,34 +165,62 @@ impl ExpirableBlob {
     }
 }
 
-/// A delta coordinate as the instance's words: its big-endian bytes read as
-/// native-endian words, as arm's `bytes_to_words` makes them.
+/// pa-evm's `PointNotOnCurve` check of `action`'s delta, as `execute` adds
+/// it to the transaction delta after processing the action
+/// (`EllipticCurve.isOnCurve`): both coordinates in `(0, p)`, and
+/// `y² = x³ + 7 (mod p)`.
+pub fn require_delta_on_curve(action: &ActionAggregated) -> Result<()> {
+    let coordinate = |words: &[u32; 8]| -> [u8; 32] {
+        words_to_bytes(words)
+            .try_into()
+            .expect("8 words are 32 bytes")
+    };
+    let (x, y) = (coordinate(&action.delta_x), coordinate(&action.delta_y));
+    let mut seven = [0u8; 32];
+    seven[31] = 7;
+    let in_field = |c: &[u8; 32]| *c != [0; 32] && *c < Secp256k1::P;
+    require!(
+        in_field(&x)
+            && in_field(&y)
+            && Secp256k1::square_mod_p(&y)
+                == Secp256k1::add_mod_p(
+                    &Secp256k1::mul_mod_p(&Secp256k1::square_mod_p(&x), &x),
+                    &seven
+                ),
+        PAError::PointNotOnCurve
+    );
+    Ok(())
+}
+
+/// A delta coordinate as the instance's words: its big-endian bytes, as
+/// arm's `bytes_to_words` makes them.
 fn coordinate_words(coordinate: &U256) -> [u32; 8] {
     let mut big_endian = coordinate.0;
     big_endian.reverse();
-    core::array::from_fn(|i| {
-        u32::from_ne_bytes(big_endian[4 * i..4 * i + 4].try_into().expect("4 bytes"))
-    })
+    bytes_to_words(&big_endian)
+        .try_into()
+        .expect("32 bytes are 8 words")
 }
 
-/// pa-evm's `DeltaProof.verify`: OpenZeppelin's `ECDSA.recover` of `proof`
-/// over the transaction id, which must give the transaction delta's key.
+/// pa-evm's `DeltaProof.verify`, of the deltas `require_delta_on_curve`
+/// checked: OpenZeppelin's `ECDSA.recover` of `proof` over the transaction
+/// id, which must give the key of the deltas' sum. Returns the transaction
+/// id.
 ///
 /// In `ECDSA.recover`'s order: a proof that is no 65-byte `r ‖ s ‖ v` fails
 /// `ECDSAInvalidSignatureLength`, an `s` above half the group order
 /// `ECDSAInvalidSignatureS`, and a signature from which no key is recovered
-/// (`v` not 27 or 28, `r` or `s` not in `[1, n)`) `ECDSAInvalidSignature`. A
-/// recovered key that is not the transaction delta's, which the identity,
-/// the sum of cancelling deltas, never is, fails `DeltaMismatch`.
-pub fn verify_delta_proof(proof: &[u8], instance: &AggregationInstance) -> Result<()> {
+/// (`v` not 27 or 28, `r` or `s` out of range, which the syscall refuses)
+/// `ECDSAInvalidSignature`. A recovered key that is not the sum's, which the
+/// identity, the sum of cancelling deltas, never is, fails `DeltaMismatch`.
+pub fn verify_delta_proof(proof: &[u8], instance: &AggregationInstance) -> Result<[u8; 32]> {
     let proof: &[u8; 65] = proof
         .try_into()
         .map_err(|_| error!(PAError::ECDSAInvalidSignatureLength))?;
-    let r: &[u8; 32] = proof[..32].try_into().expect("32 bytes");
-    let s: &[u8; 32] = proof[32..64].try_into().expect("32 bytes");
-    require!(*s <= SECP256K1_HALF_ORDER, PAError::ECDSAInvalidSignatureS);
-    let is_scalar = |b: &[u8; 32]| *b != [0; 32] && *b < SECP256K1_ORDER;
-    require!(is_scalar(r) && is_scalar(s), PAError::ECDSAInvalidSignature);
+    require!(
+        proof[32..64] <= SECP256K1_HALF_ORDER[..],
+        PAError::ECDSAInvalidSignatureS
+    );
     let recovery_id = match proof[64] {
         27 => 0,
         28 => 1,
@@ -208,5 +238,5 @@ pub fn verify_delta_proof(proof: &[u8], instance: &AggregationInstance) -> Resul
         accumulated.is_some_and(|delta| delta.0 == recovered.0),
         PAError::DeltaMismatch
     );
-    Ok(())
+    Ok(transaction_id)
 }

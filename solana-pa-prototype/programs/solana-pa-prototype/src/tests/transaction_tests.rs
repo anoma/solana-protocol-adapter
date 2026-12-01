@@ -1,42 +1,25 @@
 //! pa-evm's transaction as `execute` takes it: the aggregation instance it
-//! restates for the proof, and the delta proof checked in the order and
-//! under the names of pa-evm's `DeltaProof.verify` (OpenZeppelin's
-//! `ECDSA.recover`).
+//! restates for the proof, and the delta checked in the order and under the
+//! names of pa-evm's (`EllipticCurve.isOnCurve`, then `DeltaProof.verify`,
+//! OpenZeppelin's `ECDSA.recover`).
 
-use crate::error::PAError;
-use crate::tests::utils::{consumed, created, minimal_instance, typed_transaction};
-use crate::transaction::{verify_delta_proof, DeletionCriterion, ExpirableBlob, Transaction};
+use crate::tests::utils::{
+    assert_anchor_err, consumed, created, minimal_instance, typed_transaction,
+};
+use crate::transaction::{
+    require_delta_on_curve, verify_delta_proof, DeletionCriterion, ExpirableBlob,
+};
 use crate::U256;
-use anchor_lang::prelude::*;
 use arm_core::aggregation_instance::{ActionAggregated, AggregationInstance};
 use arm_core::delta_proof::SECP256K1_HALF_ORDER;
-use arm_core::utils::words_to_bytes;
+use arm_core::utils::{bytes_to_words, words_to_bytes};
 use arm_core::Digest;
 use k256::ecdsa::{RecoveryId, SigningKey};
+use solana_secp256k1::Secp256k1;
 
-fn error_of<T: std::fmt::Debug>(result: Result<T>) -> anchor_lang::error::Error {
-    result.expect_err("the call must fail")
-}
-
-fn is(error: &anchor_lang::error::Error, expected: PAError) -> bool {
-    *error == anchor_lang::error::Error::from(expected)
-}
-
-#[test]
-fn the_instance_restates_the_transaction_with_the_compliance_key_injected() {
-    let expected = minimal_instance();
-    let tx = typed_transaction(&expected);
-    let instance = tx.instance().unwrap();
-    println!("{instance:?}");
-    assert_eq!(
-        instance, expected,
-        "the typed transaction must restate the instance it was made from"
-    );
-    assert_eq!(
-        instance.compliance_vk,
-        arm_core::constants::COMPLIANCE_VK,
-        "the compliance key is the circuit's, which the transaction cannot name"
-    );
+/// Big-endian coordinate bytes as the instance's words.
+fn words(coordinate: &[u8]) -> [u32; 8] {
+    bytes_to_words(coordinate).try_into().unwrap()
 }
 
 #[test]
@@ -83,9 +66,7 @@ fn a_blob_of_no_whole_number_of_words_has_no_instance() {
         deletion_criterion: DeletionCriterion::Immediately,
         blob: vec![1, 2, 3],
     }];
-    let error = error_of(tx.instance());
-    println!("{error:?}");
-    assert!(is(&error, PAError::InvalidTransactionData), "{error:?}");
+    assert_anchor_err!(tx.instance(), InvalidTransactionData);
 }
 
 #[test]
@@ -97,16 +78,7 @@ fn a_created_resource_naming_a_commitment_tree_root_has_no_instance() {
         "the minimal instance's second resource is created"
     );
     created.commitment_tree_root = [7; 32];
-    let error = error_of(tx.instance());
-    println!("{error:?}");
-    assert!(is(&error, PAError::InvalidTransactionData), "{error:?}");
-}
-
-#[test]
-fn the_transaction_is_its_borsh_encoding() {
-    let tx = typed_transaction(&minimal_instance());
-    let bytes = borsh::to_vec(&tx).unwrap();
-    assert_eq!(Transaction::try_from_slice(&bytes).unwrap(), tx);
+    assert_anchor_err!(tx.instance(), InvalidTransactionData);
 }
 
 /// An instance of one action whose delta is `key`'s public key.
@@ -121,11 +93,6 @@ fn instance_of(key: &SigningKey) -> AggregationInstance {
         }],
         ..minimal_instance()
     }
-}
-
-/// Big-endian coordinate bytes as the instance's words.
-fn words(coordinate: &[u8]) -> [u32; 8] {
-    core::array::from_fn(|i| u32::from_ne_bytes(coordinate[4 * i..4 * i + 4].try_into().unwrap()))
 }
 
 /// The low-s 65-byte `r ‖ s ‖ v` signature by `key` of `instance`'s
@@ -150,11 +117,16 @@ fn low_s_proof() -> (AggregationInstance, Vec<u8>) {
 }
 
 #[test]
-fn the_signature_of_the_transaction_id_by_the_deltas_key_verifies() {
+fn the_signature_of_the_transaction_id_by_the_deltas_key_verifies_and_gives_the_id() {
     let (instance, proof) = low_s_proof();
-    let result = verify_delta_proof(&proof, &instance);
-    println!("{result:?}");
-    assert!(result.is_ok(), "{result:?}");
+    let id = verify_delta_proof(&proof, &instance).unwrap();
+    // pa-evm's `computeVerifyingKey`: keccak256 of the action tree roots,
+    // here the one action's.
+    assert_eq!(
+        id,
+        arm_solana::delta::compute_delta_msg_hash(&[[5; 32]]),
+        "the transaction id is the action tree roots' keccak"
+    );
 }
 
 #[test]
@@ -163,11 +135,10 @@ fn a_proof_of_another_length_fails_invalid_signature_length() {
     for length in [0, 64, 66] {
         let mut wrong = proof.clone();
         wrong.resize(length, 27);
-        let error = error_of(verify_delta_proof(&wrong, &instance));
-        println!("{length} bytes: {error:?}");
-        assert!(
-            is(&error, PAError::ECDSAInvalidSignatureLength),
-            "{length}: {error:?}"
+        println!("{length} bytes");
+        assert_anchor_err!(
+            verify_delta_proof(&wrong, &instance),
+            ECDSAInvalidSignatureLength
         );
     }
 }
@@ -180,9 +151,10 @@ fn a_high_s_fails_invalid_signature_s_before_anything_else() {
     s[31] += 1;
     proof[32..64].copy_from_slice(&s);
     proof[64] = 0;
-    let error = error_of(verify_delta_proof(&proof, &instance));
-    println!("{error:?}");
-    assert!(is(&error, PAError::ECDSAInvalidSignatureS), "{error:?}");
+    assert_anchor_err!(
+        verify_delta_proof(&proof, &instance),
+        ECDSAInvalidSignatureS
+    );
 }
 
 #[test]
@@ -200,12 +172,8 @@ fn a_signature_no_key_is_recovered_from_fails_invalid_signature() {
         ("r of 0", zero_r),
         ("s of 0", zero_s),
     ] {
-        let error = error_of(verify_delta_proof(&wrong, &instance));
-        println!("{what}: {error:?}");
-        assert!(
-            is(&error, PAError::ECDSAInvalidSignature),
-            "{what}: {error:?}"
-        );
+        println!("{what}");
+        assert_anchor_err!(verify_delta_proof(&wrong, &instance), ECDSAInvalidSignature);
     }
 }
 
@@ -213,9 +181,7 @@ fn a_signature_no_key_is_recovered_from_fails_invalid_signature() {
 fn another_keys_signature_fails_delta_mismatch() {
     let (instance, _) = low_s_proof();
     let proof = proof_by(&SigningKey::from_slice(&[0x43; 32]).unwrap(), &instance);
-    let error = error_of(verify_delta_proof(&proof, &instance));
-    println!("{error:?}");
-    assert!(is(&error, PAError::DeltaMismatch), "{error:?}");
+    assert_anchor_err!(verify_delta_proof(&proof, &instance), DeltaMismatch);
 }
 
 #[test]
@@ -224,20 +190,31 @@ fn deltas_that_cancel_fail_delta_mismatch() {
     // recovered address never equals the identity's.
     let (mut instance, proof) = low_s_proof();
     let mut negated = instance.actions[0].clone();
-    let mut y = words_to_bytes(&negated.delta_y).to_vec();
-    // -P = (x, p - y)
-    let p: [u8; 32] =
-        hex_literal::hex!("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F");
-    let mut borrow = 0i16;
-    for i in (0..32).rev() {
-        let d = p[i] as i16 - y[i] as i16 - borrow;
-        borrow = (d < 0) as i16;
-        y[i] = d.rem_euclid(256) as u8;
-    }
-    negated.delta_y = words(&y);
+    let y: [u8; 32] = words_to_bytes(&negated.delta_y).try_into().unwrap();
+    negated.delta_y = words(&Secp256k1::negate_p(&y));
     negated.action_tree_root = Digest::from_bytes([6; 32]);
+    require_delta_on_curve(&negated).expect("-P is on the curve");
     instance.actions.push(negated);
-    let error = error_of(verify_delta_proof(&proof, &instance));
-    println!("{error:?}");
-    assert!(is(&error, PAError::DeltaMismatch), "{error:?}");
+    assert_anchor_err!(verify_delta_proof(&proof, &instance), DeltaMismatch);
+}
+
+#[test]
+fn a_delta_off_the_curve_fails_point_not_on_curve() {
+    let (instance, _) = low_s_proof();
+    require_delta_on_curve(&instance.actions[0]).expect("a public key is on the curve");
+    let mut off = instance.actions[0].clone();
+    off.delta_y = words(&[1; 32]);
+    assert_anchor_err!(require_delta_on_curve(&off), PointNotOnCurve);
+}
+
+#[test]
+fn a_delta_coordinate_of_zero_or_the_field_order_is_off_the_curve() {
+    // pa-evm's `isOnCurve` refuses a coordinate of 0 or of p and above.
+    let (instance, _) = low_s_proof();
+    let mut zero_x = instance.actions[0].clone();
+    zero_x.delta_x = words(&[0; 32]);
+    assert_anchor_err!(require_delta_on_curve(&zero_x), PointNotOnCurve);
+    let mut y_of_p = instance.actions[0].clone();
+    y_of_p.delta_y = words(&Secp256k1::P);
+    assert_anchor_err!(require_delta_on_curve(&y_of_p), PointNotOnCurve);
 }

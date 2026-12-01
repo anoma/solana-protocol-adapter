@@ -125,7 +125,7 @@ async fn every_read_answers_what_the_adapter_was_set_up_with() -> anyhow::Result
 
     let actions = trivial::build_many(1, 121).context("failed to build a trivial action")?;
     let tx = prove_actions(&env, &actions).await?;
-    let transaction = AdapterTransaction::try_from(tx.clone().into_arm())?;
+    let transaction = AdapterTransaction::try_from(tx.as_arm())?;
     let resources = settled_resources(&transaction);
     let executed = env.protocol_adapter.settled(tx).await?;
     let [action] = &executed.events::<ActionExecuted>(&pa)?[..] else {

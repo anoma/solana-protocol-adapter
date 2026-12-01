@@ -164,7 +164,7 @@ async fn a_settlement_too_large_for_one_transaction_settles_from_an_upload() -> 
     let tx = prove_actions(&env, &[oversized_passthrough(94)?]).await?;
     let input = anoma_pa_solana_client::settlement::encoded(
         &anoma_pa_solana_client::generated::protocol_adapter::types::Transaction::try_from(
-            tx.clone().into_arm(),
+            tx.as_arm(),
         )?,
     );
     anyhow::ensure!(

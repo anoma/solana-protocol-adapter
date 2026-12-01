@@ -4,23 +4,17 @@ use crate::groth16::{
 };
 use crate::tests::utils::{fake_aggregation_proof_bytes, minimal_instance, FAKE_SELECTOR};
 use arm_core::constants::BATCH_AGGREGATION_VK;
+use arm_core::transaction::Aggregation;
 use hex_literal::hex;
 
-/// The fake seal and the minimal instance.
-#[derive(Clone)]
-struct FakeAggregation {
-    proof: Vec<u8>,
-    instance: arm_core::aggregation_instance::AggregationInstance,
-}
-
-fn fake_aggregation() -> FakeAggregation {
-    FakeAggregation {
+fn fake_aggregation() -> Aggregation {
+    Aggregation {
         proof: fake_aggregation_proof_bytes(),
         instance: minimal_instance(),
     }
 }
 
-fn prepare(aggregation: &FakeAggregation) -> Result<crate::groth16::PreparedProof, PAError> {
+fn prepare(aggregation: &Aggregation) -> Result<crate::groth16::PreparedProof, PAError> {
     prepare_proof_for_verification(&aggregation.proof, &aggregation.instance)
 }
 

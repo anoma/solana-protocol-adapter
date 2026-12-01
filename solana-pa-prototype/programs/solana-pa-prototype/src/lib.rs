@@ -212,7 +212,6 @@ pub mod protocol_adapter {
         transaction: Transaction,
     ) -> Result<()> {
         require!(!ctx.accounts.pa_state.paused, PAError::EnforcedPause);
-        let tx = transaction;
 
         let pa_state_info = ctx.accounts.pa_state.to_account_info();
         let payer = ctx.accounts.payer.to_account_info();
@@ -223,7 +222,7 @@ pub mod protocol_adapter {
 
         execute_settlement(
             &mut ctx.accounts.pa_state,
-            &tx,
+            &transaction,
             SettlementAccounts {
                 pa_state: pa_state_info,
                 payer,
@@ -792,8 +791,9 @@ struct SettlementAccounts<'a, 'info> {
 /// against the denylist for its kind; a consumed one's root is checked to be
 /// historical and its nullifier is recorded, a created one's commitment is
 /// added to the tree; then its forwarder calls run and its payload events are
-/// emitted; then the action's ActionExecuted. After the actions the delta
-/// proof is verified, then the aggregation proof's selector is checked and
+/// emitted; then the action's ActionExecuted; then its delta is checked to be
+/// on the curve, as pa-evm adds it to the transaction delta. After the
+/// actions the delta proof is verified, then the aggregation proof's selector is checked and
 /// the RISC Zero proof verified; if any commitment was added the tree's root
 /// is computed and recorded with CommitmentTreeRootAdded, and
 /// TransactionExecuted closes the settlement.
@@ -883,11 +883,13 @@ fn execute_settlement(
         })?;
 
         events.emit(&executed)?;
+        // pa-evm adds the action's delta to the transaction delta here.
+        transaction::require_delta_on_curve(action)?;
     }
 
     // pa-evm's `_verifyGlobalProofs`: the delta proof, then the aggregation
     // proof's selector, then the proof.
-    transaction::verify_delta_proof(&tx.delta_proof, instance)?;
+    let transaction_id = transaction::verify_delta_proof(&tx.delta_proof, instance)?;
 
     check_selector(&tx.aggregation_proof, RISC_ZERO_VERIFIER_SELECTOR)?;
     let prepared = prepare_proof_for_verification(&tx.aggregation_proof, instance)?;
@@ -933,11 +935,7 @@ fn execute_settlement(
         events.emit(&CommitmentTreeRootAdded { root: new_root })?;
     }
 
-    events.emit(&TransactionExecuted {
-        transaction_id: arm_solana::delta::compute_delta_msg_hash(
-            &arm_solana::delta::collect_roots(instance),
-        ),
-    })?;
+    events.emit(&TransactionExecuted { transaction_id })?;
     Ok(())
 }
 

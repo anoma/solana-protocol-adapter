@@ -1,12 +1,11 @@
 use anchor_lang::prelude::{borsh, AnchorDeserialize as BorshDeserialize, Pubkey};
 use anoma_pa_solana_client::generated::protocol_adapter::types as adapter;
 use anoma_pa_solana_client::merkle::merkle_path;
-use anoma_pa_solana_client::settlement::encoded;
+use anoma_pa_solana_client::settlement::{encoded, settled_resources};
 use anoma_pa_solana_client::MOCK_SELECTOR;
 use anyhow::{anyhow, bail, Context, Result};
 use arm::action::Action;
 use arm::action_tree::ActionTree;
-use arm::aggregation_instance::AggregationResourceInstance;
 use arm::compliance::{ComplianceWitness, KindPath, INITIAL_ROOT};
 use arm::compliance_unit::ComplianceUnit;
 use arm::constants::{
@@ -20,7 +19,7 @@ use arm::merkle_path::MerklePath;
 use arm::nullifier_key::NullifierKey;
 use arm::proving_system::{JournalEncoding, ProofType as LocalProofType};
 use arm::resource::{Resource, ResourceWitness, ResourceWitnessConsumed};
-use arm::transaction::{Aggregation, Delta, Transaction};
+use arm::transaction::{Delta, Transaction};
 use arm::Digest;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -452,13 +451,6 @@ enum ForwarderMode {
     },
     /// The test forwarder in the given mode, expecting an empty output.
     TestForwarder(u8),
-}
-
-/// The aggregation carried by a transaction, or a clear error if it has none.
-fn require_aggregation(tx: &Transaction) -> Result<&Aggregation> {
-    tx.aggregation
-        .as_ref()
-        .ok_or_else(|| anyhow!("transaction has no aggregation"))
 }
 
 /// The verifier selector of the adapter transaction's aggregation proof.
@@ -1080,51 +1072,6 @@ fn generate_error_variant_fixtures(
     Ok(())
 }
 
-/// Every resource of a transaction's aggregation instance, in action order
-/// and each action's list order, the order its settlement processes them:
-/// the single definition of that traversal.
-fn resource_instances(
-    tx: &Transaction,
-) -> Result<impl Iterator<Item = &AggregationResourceInstance>> {
-    Ok(require_aggregation(tx)?
-        .instance
-        .actions
-        .iter()
-        .flat_map(|action| &action.resource_instances))
-}
-
-fn consumed_nullifiers_b64(tx: &Transaction) -> Result<Vec<String>> {
-    Ok(resource_instances(tx)?
-        .filter(|r| r.is_consumed())
-        .map(|c| BASE64.encode(c.tag().as_bytes()))
-        .collect())
-}
-
-/// The created commitments of an aggregated transaction in instance order:
-/// the leaves its settlement appends.
-fn created_commitments(tx: &Transaction) -> Result<Vec<Digest>> {
-    Ok(resource_instances(tx)?
-        .filter(|r| !r.is_consumed())
-        .map(|c| c.tag())
-        .collect())
-}
-
-fn created_commitments_b64(tx: &Transaction) -> Result<Vec<String>> {
-    Ok(created_commitments(tx)?
-        .iter()
-        .map(|c| BASE64.encode(c.as_bytes()))
-        .collect())
-}
-
-fn historical_roots(tx: &Transaction) -> Result<Vec<[u8; 32]>> {
-    let roots: BTreeSet<[u8; 32]> = resource_instances(tx)?
-        .filter_map(|r| r.commitment_tree_root())
-        .filter(|root| *root != INITIAL_ROOT)
-        .map(<[u8; 32]>::from)
-        .collect();
-    Ok(roots.into_iter().collect())
-}
-
 /// Fields every fixture derives from its transaction: the adapter's
 /// transaction and a tampered clone (base64 of their Borsh encodings), the
 /// consumed nullifiers, created commitments and historical roots (base64),
@@ -1138,10 +1085,8 @@ struct DerivedFixtureFields {
     selector: String,
 }
 
-fn derive_fixture_fields(
-    tx: &Transaction,
-    settled: &adapter::Transaction,
-) -> Result<DerivedFixtureFields> {
+fn derive_fixture_fields(settled: &adapter::Transaction) -> Result<DerivedFixtureFields> {
+    let resources = settled_resources(settled);
     let tx_bytes = encoded(settled);
     eprintln!("  {} bytes", tx_bytes.len());
 
@@ -1157,10 +1102,22 @@ fn derive_fixture_fields(
     Ok(DerivedFixtureFields {
         tx_b64: BASE64.encode(tx_bytes),
         tx_tampered_b64: BASE64.encode(encoded(&tx_tampered)),
-        consumed_nullifiers_b64: consumed_nullifiers_b64(tx)?,
-        created_commitments_b64: created_commitments_b64(tx)?,
-        historical_roots_b64: historical_roots(tx)?
+        consumed_nullifiers_b64: resources
+            .nullifiers
             .iter()
+            .map(|nf| BASE64.encode(nf))
+            .collect(),
+        created_commitments_b64: resources
+            .created
+            .iter()
+            .map(|cm| BASE64.encode(cm))
+            .collect(),
+        historical_roots_b64: resources
+            .consumed_roots
+            .iter()
+            .filter(|root| **root != <[u8; 32]>::from(INITIAL_ROOT))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
             .map(|root| BASE64.encode(root))
             .collect(),
         selector,
@@ -1181,7 +1138,7 @@ fn finalize_and_write_fixture(
     // seal. The fixture is labeled by the seal's selector
     // (aggregation_proof_type, selector).
     let (settled, proof_type) = timed_phase("convert", || {
-        let settled = adapter::Transaction::try_from(tx.clone())
+        let settled = adapter::Transaction::try_from(tx)
             .map_err(|e| anyhow!("convert the transaction: {e}"))?;
         let proof_type = if seal_selector(&settled)? == MOCK_SELECTOR {
             "mock"
@@ -1191,9 +1148,7 @@ fn finalize_and_write_fixture(
         Ok((settled, proof_type))
     })?;
 
-    let fields = timed_phase("derive_fixture_fields", || {
-        derive_fixture_fields(tx, &settled)
-    })?;
+    let fields = timed_phase("derive_fixture_fields", || derive_fixture_fields(&settled))?;
     let fixture = Fixture {
         name,
         format: FIXTURE_FORMAT,
@@ -1552,12 +1507,10 @@ async fn generate_fixture(shape: ShapeCommand) -> Result<()> {
             generate_historical_root_consumer_transaction(
                 &prover,
                 &read_fixture_name(committer)?,
-                &load_fixture_tx(committer)?
-                    .actions
-                    .iter()
-                    .flat_map(|action| &action.resources)
-                    .filter(|resource| !resource.consumed)
-                    .map(|resource| Digest::from_bytes(resource.tag))
+                &settled_resources(&load_fixture_tx(committer)?)
+                    .created
+                    .into_iter()
+                    .map(Digest::from_bytes)
                     .collect::<Vec<_>>(),
             )
             .await?

@@ -710,12 +710,7 @@ mod tests {
         };
         let execute = instance.execute_ix(
             &key,
-            &anoma_pa_solana_client::generated::protocol_adapter::types::Transaction {
-                actions: vec![],
-                delta_proof: vec![],
-                aggregation_proof: vec![],
-                kind_tree_root: [0; 32],
-            },
+            &crate::envs::common::empty_transaction(),
             SettlementAccounts {
                 new_root_marker: None,
                 verifier_router_program: key,

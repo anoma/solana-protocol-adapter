@@ -307,32 +307,36 @@ export function settleFromTxDataBuilder(
 }
 
 /**
- * The Borsh encoding of the adapter's `Transaction` of nothing: no actions,
- * empty proofs, the zero kind tree root. The adapter refuses it, after the
- * checks of its accounts and its pause.
+ * The adapter's `Transaction` of nothing: no actions, empty proofs, the zero
+ * kind tree root. The adapter refuses it, after the checks of its accounts
+ * and its pause.
  */
-export const EMPTY_TRANSACTION: Buffer = program.coder.types.encode("transaction", {
+export const EMPTY_TRANSACTION = {
   actions: [],
   deltaProof: Buffer.alloc(0),
   aggregationProof: Buffer.alloc(0),
   kindTreeRoot: Array(32).fill(0),
-});
+};
+
+/** The adapter's `Transaction` a fixture's `tx_b64` encodes. */
+export function transactionOf(txB64: string) {
+  return program.coder.types.decode("transaction", Buffer.from(txB64, "base64"));
+}
 
 /**
- * `execute` of the inline `payload`, the Borsh encoding of the adapter's
- * `Transaction`, paid by `payer`, with the full CU budget and, unless
- * `heapFrame` is false, the 256 KiB heap frame. Its produced-root marker is
- * the dummy one: every inline settlement the suite sends is one expected to
- * be rejected.
+ * `execute` of `transaction` inline, paid by `payer`, with the full CU
+ * budget and, unless `heapFrame` is false, the 256 KiB heap frame. Its
+ * produced-root marker is the dummy one: every inline settlement the suite
+ * sends is one expected to be rejected.
  */
 export function settleBuilder(
   payer: PublicKey,
-  payload: Buffer,
+  transaction: typeof EMPTY_TRANSACTION,
   remainingAccounts: AccountMeta[] = [],
   heapFrame = true,
 ) {
   return program.methods
-    .execute(program.coder.types.decode("transaction", payload))
+    .execute(transaction)
     .accountsPartial({
       paState,
       payer,
@@ -351,7 +355,8 @@ export function settleBuilder(
  * Send `execute` whose argument is `payload` as it is, bytes that need not
  * encode a `Transaction`, paid and signed by `payer`, with the full CU budget
  * and the 256 KiB heap frame: what a client that sends malformed calldata
- * sends.
+ * sends. `execute` has one argument, so its instruction data is its IDL
+ * discriminator then the argument's bytes.
  */
 export async function sendRawExecute(
   payer: Keypair,
@@ -359,7 +364,8 @@ export async function sendRawExecute(
   remainingAccounts: AccountMeta[] = [],
 ): Promise<string> {
   const ix = await settleBuilder(payer.publicKey, EMPTY_TRANSACTION, remainingAccounts).instruction();
-  ix.data = Buffer.concat([ix.data.subarray(0, 8), payload]);
+  const { discriminator } = program.idl.instructions.find((i) => i.name === "execute")!;
+  ix.data = Buffer.concat([Buffer.from(discriminator), payload]);
   return provider.sendAndConfirm(new anchor.web3.Transaction().add(...settleBudget(true), ix), [payer]);
 }
 

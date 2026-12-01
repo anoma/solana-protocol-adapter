@@ -434,7 +434,7 @@ dependencies = [
 [[package]]
 name = "anoma-pa-solana-client"
 version = "0.13.0"
-source = "git+https://github.com/anoma/anoma-pa-solana-client?rev=6b2a2be738e2334b768e5686d2bfdadebc136028#6b2a2be738e2334b768e5686d2bfdadebc136028"
+source = "git+https://github.com/anoma/anoma-pa-solana-client?rev=5df2921c165f5aa9a01d9a3116cd925f97954095#5df2921c165f5aa9a01d9a3116cd925f97954095"
 dependencies = [
  "anchor-lang",
  "anoma-rm-risc0",
@@ -4175,6 +4175,7 @@ dependencies = [
  "hex-literal 1.1.0",
  "serde",
  "sha2-const-stable",
+ "solana-secp256k1",
  "solana-secp256k1-recover",
  "solana-sha256-hasher",
 ]

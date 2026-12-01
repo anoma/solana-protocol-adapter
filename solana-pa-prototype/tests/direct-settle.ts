@@ -13,6 +13,7 @@ import {
   sendRawExecute,
   settleBuilder,
   settleFromTxDataBuilder,
+  transactionOf,
   useAdapterSuite,
 } from "./utils/adapterSuite";
 
@@ -41,7 +42,7 @@ describe("protocol-adapter (Direct settle & duplicate nullifier)", () => {
     // emptied (fixture-gen's zero_action.json error variant, SEC-006
     // regression): deserializes cleanly, rejected as pa-evm's
     // EmptyTransactionNotAllowed.
-    const emptyTx = Buffer.from((await loadFixture("zero_action.json")).tx_b64, "base64");
+    const emptyTx = transactionOf((await loadFixture("zero_action.json")).tx_b64);
 
     await assertFails(settleBuilder(payer.publicKey, emptyTx).signers([payer]).rpc(), {
       program,
