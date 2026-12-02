@@ -1,7 +1,7 @@
 [package]
 name = "anoma-pa-solana-integration-test"
 description = "Integration and e2e tests for the Anoma Solana protocol adapter: pa-testkit's environments on a surfpool runtime or, for e2e settlements, on a cluster itself."
-version = "0.12.0"
+version = "0.13.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/anoma/solana-protocol-adapter"
@@ -28,19 +28,19 @@ e2e = [
 # The Anchor traits of the client's generated types (their discriminators,
 # account encodings): the client's Anchor release.
 anchor-lang = "1.2.2"
-anoma-pa-solana-client = { version = "0.14.0", features = [
+anoma-pa-solana-client = { version = "0.15.0", features = [
   "estimate",
 ] }
 anoma-pa-testkit = { git = "https://github.com/anoma/pa-testkit", rev = "3d20016a956d8b75433d0ef2804768d7c07868d6", default-features = false, features = [
   "fixtures",
 ] }
-# anoma/risc0-kind-trees#78, whose solana-devnet tree lists
-# anomapay-solana-resource 2.0.0-rc.14 (root 3bf3f87c…), the tree devnet's
+# anoma/risc0-kind-trees#94, whose solana-devnet tree lists
+# anomapay-solana-resource 2.0.0-rc.15 (root a287253a…), the tree devnet's
 # adapter takes when its forwarder rotates to that release.
-anoma-risc0-kind-trees = { git = "https://github.com/anoma/risc0-kind-trees", rev = "b4370675d669875bb577725f08d220e94d92fec0", features = [
+anoma-risc0-kind-trees = { git = "https://github.com/anoma/risc0-kind-trees", rev = "319da3df169252c164ff50a37592a36124b3b765", features = [
   "arm",
 ], optional = true }
-anoma-rm-risc0 = { version = "2.0.0-rc.9", default-features = false, features = ["transaction"] }
+anoma-rm-risc0 = { version = "2.0.0", default-features = false, features = ["transaction"] }
 anyhow = "1.0"
 bincode = "1.3"
 bs58 = "0.5"
