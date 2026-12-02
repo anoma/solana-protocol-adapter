@@ -147,18 +147,24 @@ impl Job for AggregationJob {
     }
 }
 
+/// The aggregation job of the bincode transaction `transaction`: our circuit
+/// images, the Solana adapter's journal encoding.
+fn aggregation_job(transaction: Vec<u8>) -> AggregationJob {
+    AggregationJob {
+        transaction,
+        batch_aggregation_pk: Some(BATCH_AGGREGATION_PK.to_vec()),
+        compliance_vk: Some(COMPLIANCE_VK.as_bytes().to_vec()),
+        journal_encoding: "Risc0Serde",
+    }
+}
+
 /// Hand the transaction to the queue's GPU aggregation worker. Caller-supplied
 /// `BATCH_AGGREGATION_PK` and `COMPLIANCE_VK` pin the worker to our circuit
 /// images. Returns a transaction with `aggregation` populated and the
 /// individual base proofs erased.
 async fn queue_aggregate_proof(client: &QueueClient, tx: Transaction) -> Result<Transaction> {
     let serialized = bincode::serialize(&tx).context("serialize tx for aggregation")?;
-    let payload = AggregationJob {
-        transaction: serialized,
-        batch_aggregation_pk: Some(BATCH_AGGREGATION_PK.to_vec()),
-        compliance_vk: Some(COMPLIANCE_VK.as_bytes().to_vec()),
-        journal_encoding: "Risc0Serde",
-    };
+    let payload = aggregation_job(serialized);
     let result: AggregateProofResult = client
         .submit_and_wait(payload, QUEUE_POLL_INTERVAL)
         .await
@@ -1672,15 +1678,13 @@ mod tests {
     /// it; a job naming none is decoded as ABI, which the Solana journal fails.
     #[test]
     fn the_queue_aggregation_job_names_the_solana_journal_encoding() {
-        let job = AggregationJob {
-            transaction: vec![1],
-            batch_aggregation_pk: None,
-            compliance_vk: None,
-            journal_encoding: "Risc0Serde",
-        };
-        let json = serde_json::to_value(&job).expect("the job serializes");
-        println!("the job the queue receives: {json}");
+        let json = serde_json::to_value(aggregation_job(vec![1])).expect("the job serializes");
+        println!("the job the queue receives: {}", json["journal_encoding"]);
         assert_eq!(json["journal_encoding"], "Risc0Serde");
+        assert_eq!(
+            json["compliance_vk"],
+            serde_json::json!(COMPLIANCE_VK.as_bytes())
+        );
         assert_eq!(AggregationJob::KIND, "gpu_aggregation_proof");
     }
 
