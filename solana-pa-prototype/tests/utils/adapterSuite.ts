@@ -434,17 +434,17 @@ export function useAdapterSuite(options: { initialize?: boolean } = {}) {
   }
 
   /**
-   * Upload `payload` under `authority` and settle it from the upload in one
-   * v1 transaction, the shape a submitter sends a settlement too large for
-   * one transaction in. The produced-root marker is `newRootMarker`, or
-   * predicted from `createdCommitments`.
+   * Upload `payload` under a fresh funded authority and settle it from the
+   * upload in one v1 transaction, the shape a submitter sends a settlement
+   * too large for one transaction in. The produced-root marker is
+   * `newRootMarker`, or predicted from `createdCommitments`.
    */
   async function uploadAndSettle(
-    authority: Keypair,
     payload: Buffer,
     remainingAccounts: AccountMeta[],
     options?: { newRootMarker?: PublicKey | null; createdCommitments?: Buffer[] },
   ): Promise<string> {
+    const authority = await funder.fresh(2);
     const { uploadId, txData } = await uploadTxData(authority, payload);
     // A settlement expected to succeed must predict its produced-root marker
     // from the transaction's created commitments; one expected to fail passes
@@ -469,14 +469,6 @@ export function useAdapterSuite(options: { initialize?: boolean } = {}) {
     return sendSettlementV1(provider, [settle], [authority]);
   }
 
-  async function settleFixtureViaTxData(
-    payload: Buffer,
-    remainingAccounts: AccountMeta[],
-    options?: { newRootMarker?: PublicKey | null; createdCommitments?: Buffer[] },
-  ): Promise<string> {
-    return uploadAndSettle(await funder.fresh(2), payload, remainingAccounts, options);
-  }
-
   /**
    * Settle the fixture `fixtureName`, whose one external call is the
    * block-time forwarder's, asserting first that it is unsettled. Returns the
@@ -485,7 +477,7 @@ export function useAdapterSuite(options: { initialize?: boolean } = {}) {
   async function settleUnsettledFixture(fixtureName: string): Promise<string> {
     await assertFixtureUnsettled(fixtureName);
     const f = await loadFixture(fixtureName);
-    return settleFixtureViaTxData(
+    return uploadAndSettle(
       Buffer.from(f.tx_b64, "base64"),
       buildSettleRemainingAccounts(deriveNullifierAccounts(f.consumed_nullifiers_b64)),
       { createdCommitments: createdCommitmentsOf(f) },
@@ -576,7 +568,6 @@ export function useAdapterSuite(options: { initialize?: boolean } = {}) {
     closeTxData,
     keepTxData,
     uploadAndSettle,
-    settleFixtureViaTxData,
     settleUnsettledFixture,
     settleFixture,
   };

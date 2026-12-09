@@ -51,7 +51,7 @@ import {
 // `is_root_valid` that can still admit it is the root-marker lookup, which is
 // exactly the branch no maintained test had ever exercised on a validator.
 describe("protocol-adapter (STATE-03 part 2: settle against a retained historical root)", () => {
-  const { settleFixtureViaTxData, settleUnsettledFixture } = useAdapterSuite();
+  const { uploadAndSettle, settleUnsettledFixture } = useAdapterSuite();
 
   const consumer = requireFixture("batch_groth16_historical_root.json");
 
@@ -116,7 +116,7 @@ describe("protocol-adapter (STATE-03 part 2: settle against a retained historica
     // Deliberately without the historical root marker.
     const remainingAccounts = buildSettleRemainingAccounts(nullifierAccounts);
 
-    await assertFails(settleFixtureViaTxData(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER }), {
+    await assertFails(uploadAndSettle(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER }), {
       program,
       error: "NonExistingRoot",
     });
@@ -143,7 +143,7 @@ describe("protocol-adapter (STATE-03 part 2: settle against a retained historica
     ];
 
     const nextIndexBefore = (await program.account.paStateAccount.fetch(paState)).nextIndex.toNumber();
-    await settleFixtureViaTxData(payload, remainingAccounts, {
+    await uploadAndSettle(payload, remainingAccounts, {
       createdCommitments: commitmentsOf(consumer),
     });
     const nextIndexAfter = (await program.account.paStateAccount.fetch(paState)).nextIndex.toNumber();

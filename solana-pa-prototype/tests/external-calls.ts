@@ -21,7 +21,7 @@ import {
 } from "./utils/adapterSuite";
 
 describe("protocol-adapter (External call outputs and error paths)", () => {
-  const { settleFixtureViaTxData } = useAdapterSuite();
+  const { uploadAndSettle } = useAdapterSuite();
 
   it("rejects settlement when forwarder CPI accounts are wrong", async () => {
     // Use the mismatch fixture (valid proof, nonce=2 nullifiers not consumed).
@@ -37,7 +37,7 @@ describe("protocol-adapter (External call outputs and error paths)", () => {
       { pubkey: randomAccount, isWritable: false, isSigner: false },
     ];
 
-    await assertFails(settleFixtureViaTxData(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER }), {
+    await assertFails(uploadAndSettle(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER }), {
       program: blockTimeForwarderProgram,
       error: "AccountSysvarMismatch",
     });
@@ -51,7 +51,7 @@ describe("protocol-adapter (External call outputs and error paths)", () => {
     const remainingAccounts = [...nullifierAccounts, { pubkey: testForwarderId, isWritable: false, isSigner: false }];
 
     // The forwarder's own error fails the settlement.
-    await assertFails(settleFixtureViaTxData(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER }), {
+    await assertFails(uploadAndSettle(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER }), {
       program: testForwarderProgram,
       error: "IntentionalFailure",
     });
@@ -63,7 +63,7 @@ describe("protocol-adapter (External call outputs and error paths)", () => {
   it("settles a call whose forwarder returns the empty output it expects @localnet", async () => {
     await assertFixtureUnsettled("batch_forwarder_empty_output.json");
     const fixture = await loadFixture("batch_forwarder_empty_output.json");
-    const sig = await settleFixtureViaTxData(
+    const sig = await uploadAndSettle(
       Buffer.from(fixture.tx_b64, "base64"),
       [
         ...deriveNullifierAccounts(fixture.consumed_nullifiers_b64),
@@ -85,7 +85,7 @@ describe("protocol-adapter (External call outputs and error paths)", () => {
 
     const remainingAccounts = [...nullifierAccounts, { pubkey: testForwarderId, isWritable: false, isSigner: false }];
 
-    await assertFails(settleFixtureViaTxData(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER }), {
+    await assertFails(uploadAndSettle(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER }), {
       program,
       error: "ForwarderCallOutputMismatch",
     });
