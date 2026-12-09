@@ -17,7 +17,7 @@ use arm::merkle_path::MerklePath;
 use arm::nullifier_key::NullifierKey;
 use arm::proving_system::JournalEncoding;
 use arm::resource::{Resource, ResourceWitness, ResourceWitnessConsumed};
-use arm::transaction::Transaction;
+use arm::transaction::{Delta, Transaction};
 use arm::Digest;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -529,6 +529,18 @@ fn action_witnesses(
 
 /// Check the transaction's kind tree root against the loaded kind tree: the
 /// provers check it only against the root the compliance instances commit to.
+/// Verify the transaction's delta proof against its aggregation instance:
+/// the mock prover builds it without verifying it, and a fixture whose
+/// actions do not balance must fail here, not on chain.
+fn verify_delta(tx: &Transaction) -> Result<()> {
+    let Delta::Proof(proof) = &tx.delta_proof else {
+        bail!("the transaction carries its delta witness, not a proof");
+    };
+    let instance =
+        arm::transaction::delta(tx).map_err(|e| anyhow!("compute delta instance: {e:?}"))?;
+    arm::delta_proof::verify(proof, &instance).map_err(|e| anyhow!("verify delta proof: {e:?}"))
+}
+
 fn check_kind_tree(tx: &Transaction) -> Result<()> {
     let kind_tree_root = kind_tree_root().ok_or_else(|| anyhow!("kind tree not loaded"))?;
     arm::transaction::kind_tree_root_check(tx, kind_tree_root)
@@ -1244,6 +1256,7 @@ async fn generate_fixture(shape: ShapeCommand) -> Result<()> {
     );
 
     timed_phase("check_kind_tree", || check_kind_tree(&tx))?;
+    timed_phase("verify_delta", || verify_delta(&tx))?;
 
     let (fixture, settled) = finalize_and_write_fixture(&tx, out_path, name.to_string())?;
 
@@ -1269,7 +1282,6 @@ async fn generate_fixture(shape: ShapeCommand) -> Result<()> {
 mod tests {
     use super::*;
     use arm::aggregation_instance::{ActionAggregated, AggregationResourceInstance};
-    use arm::transaction::Delta;
 
     fn init_test_kind_tree() {
         init_kind_tree_from_file(Path::new(KIND_TREE_PATH)).expect("load committed kind tree");
@@ -1439,16 +1451,6 @@ mod tests {
             .prove(&[action_witnesses(witness, vec![AppData::default(); 2]).unwrap()])
             .await
             .unwrap()
-    }
-
-    /// Verify the transaction's delta proof against its aggregation instance.
-    fn verify_delta(tx: &Transaction) -> Result<()> {
-        let Delta::Proof(proof) = &tx.delta_proof else {
-            bail!("the transaction carries its delta witness, not a proof");
-        };
-        let instance =
-            arm::transaction::delta(tx).map_err(|e| anyhow!("compute delta instance: {e:?}"))?;
-        arm::delta_proof::verify(proof, &instance).map_err(|e| anyhow!("verify delta proof: {e:?}"))
     }
 
     /// Set the action's tree root to the root of its tags, as the
