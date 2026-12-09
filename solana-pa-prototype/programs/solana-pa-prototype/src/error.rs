@@ -14,8 +14,12 @@ pub enum PAError {
     // Root marker errors
     #[msg("Commitment tree root does not exist in historical set")]
     NonExistingRoot,
-    #[msg("Root marker is missing for, does not match, or is passed without a root this settlement produces")]
+    #[msg("Root marker account does not match the root this settlement produces")]
     RootPdaMismatch,
+    #[msg("Settlement creates commitments but passes no root marker")]
+    RootMarkerMissing,
+    #[msg("Settlement creates no commitments but passes a root marker")]
+    RootMarkerUnexpected,
 
     // TxData errors
     #[msg("TxData has expired")]
@@ -57,7 +61,7 @@ pub enum PAError {
     #[msg("Invalid external call blob encoding")]
     InvalidExternalCallBlob,
     #[msg("Forwarder account does not match the program the external call names")]
-    UnregisteredForwarder,
+    ForwarderProgramMismatch,
     #[msg("External call output verification failed")]
     ForwarderCallOutputMismatch,
 
@@ -97,6 +101,8 @@ pub enum PAError {
     RiscZeroVerifierPaused,
     #[msg("Account is not the verifier router's entry for this deployment's selector")]
     InvalidVerifierEntry,
+    #[msg("Account is not this build's RISC Zero verifier router program")]
+    InvalidVerifierRouter,
 
     // Merkle tree errors
     #[msg("Commitment tree is full (2^32 leaves)")]

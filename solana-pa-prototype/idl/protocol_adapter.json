@@ -1712,210 +1712,225 @@
     {
       "code": 6003,
       "name": "RootPdaMismatch",
-      "msg": "Root marker is missing for, does not match, or is passed without a root this settlement produces"
+      "msg": "Root marker account does not match the root this settlement produces"
     },
     {
       "code": 6004,
+      "name": "RootMarkerMissing",
+      "msg": "Settlement creates commitments but passes no root marker"
+    },
+    {
+      "code": 6005,
+      "name": "RootMarkerUnexpected",
+      "msg": "Settlement creates no commitments but passes a root marker"
+    },
+    {
+      "code": 6006,
       "name": "TxDataExpired",
       "msg": "TxData has expired"
     },
     {
-      "code": 6005,
+      "code": 6007,
       "name": "TxDataBoundsExceeded",
       "msg": "TxData write exceeds payload capacity"
     },
     {
-      "code": 6006,
+      "code": 6008,
       "name": "TxDataExpiryTooSoon",
       "msg": "TxData expires_slot is below minimum (too soon)"
     },
     {
-      "code": 6007,
+      "code": 6009,
       "name": "TxDataExpiryTooLate",
       "msg": "TxData expires_slot exceeds maximum (too far in future)"
     },
     {
-      "code": 6008,
+      "code": 6010,
       "name": "TxDataExtendMustIncrease",
       "msg": "TxData extension must increase expires_slot"
     },
     {
-      "code": 6009,
+      "code": 6011,
       "name": "TxDataNotExpired",
       "msg": "TxData has not expired yet (permissionless close requires expiration)"
     },
     {
-      "code": 6010,
+      "code": 6012,
       "name": "InvalidExpiryConfig",
       "msg": "Invalid expiry configuration (min must be < max, within reasonable bounds)"
     },
     {
-      "code": 6011,
+      "code": 6013,
       "name": "InvalidTransactionData",
       "msg": "Invalid transaction data"
     },
     {
-      "code": 6012,
+      "code": 6014,
       "name": "EmptyTransactionNotAllowed",
       "msg": "The transaction has no actions"
     },
     {
-      "code": 6013,
+      "code": 6015,
       "name": "InvalidProof",
       "msg": "Invalid proof"
     },
     {
-      "code": 6014,
+      "code": 6016,
       "name": "VerifierRouterFailed",
       "msg": "Verifier router call failed (verifier may be estopped)"
     },
     {
-      "code": 6015,
+      "code": 6017,
       "name": "RiscZeroVerifierSelectorMismatch",
       "msg": "Proof selector does not match expected selector"
     },
     {
-      "code": 6016,
+      "code": 6018,
       "name": "RiscZeroProofTooShort",
       "msg": "The aggregation proof is shorter than a RISC Zero verifier selector"
     },
     {
-      "code": 6017,
+      "code": 6019,
       "name": "InvalidExternalCallBlob",
       "msg": "Invalid external call blob encoding"
     },
     {
-      "code": 6018,
-      "name": "UnregisteredForwarder",
+      "code": 6020,
+      "name": "ForwarderProgramMismatch",
       "msg": "Forwarder account does not match the program the external call names"
     },
     {
-      "code": 6019,
+      "code": 6021,
       "name": "ForwarderCallOutputMismatch",
       "msg": "External call output verification failed"
     },
     {
-      "code": 6020,
+      "code": 6022,
       "name": "DeltaMismatch",
       "msg": "Delta mismatch: transaction is not balanced"
     },
     {
-      "code": 6021,
+      "code": 6023,
       "name": "PointNotOnCurve",
       "msg": "Delta point not on secp256k1 curve"
     },
     {
-      "code": 6022,
+      "code": 6024,
       "name": "ECDSAInvalidSignature",
       "msg": "The delta proof is no ECDSA signature a key is recovered from"
     },
     {
-      "code": 6023,
+      "code": 6025,
       "name": "ECDSAInvalidSignatureLength",
       "msg": "The delta proof is not a 65-byte ECDSA signature"
     },
     {
-      "code": 6024,
+      "code": 6026,
       "name": "ECDSAInvalidSignatureS",
       "msg": "The delta proof's s is above half the secp256k1 group order"
     },
     {
-      "code": 6025,
+      "code": 6027,
       "name": "UnacceptedKindTreeRoot",
       "msg": "The transaction's kind tree root is neither the stored one nor the empty kind tree's"
     },
     {
-      "code": 6026,
+      "code": 6028,
       "name": "ZeroKindTreeRootNotAllowed",
       "msg": "Zero kind tree root not allowed"
     },
     {
-      "code": 6027,
+      "code": 6029,
       "name": "Unauthorized",
       "msg": "Unauthorized: the signer does not hold the authority this instruction requires"
     },
     {
-      "code": 6028,
+      "code": 6030,
       "name": "EnforcedPause",
       "msg": "The protocol adapter is paused"
     },
     {
-      "code": 6029,
+      "code": 6031,
       "name": "ExpectedPause",
       "msg": "The protocol adapter is not paused"
     },
     {
-      "code": 6030,
+      "code": 6032,
       "name": "RiscZeroVerifierPaused",
       "msg": "The RISC Zero verifier for this deployment's selector is paused"
     },
     {
-      "code": 6031,
+      "code": 6033,
       "name": "InvalidVerifierEntry",
       "msg": "Account is not the verifier router's entry for this deployment's selector"
     },
     {
-      "code": 6032,
+      "code": 6034,
+      "name": "InvalidVerifierRouter",
+      "msg": "Account is not this build's RISC Zero verifier router program"
+    },
+    {
+      "code": 6035,
       "name": "TreeMaxDepthReached",
       "msg": "Commitment tree is full (2^32 leaves)"
     },
     {
-      "code": 6033,
+      "code": 6036,
       "name": "InvalidMarker",
       "msg": "Account is not owned by this program"
     },
     {
-      "code": 6034,
+      "code": 6037,
       "name": "MarkerUnexpectedOwner",
       "msg": "Marker address is held by an unexpected owner"
     },
     {
-      "code": 6035,
+      "code": 6038,
       "name": "MarkerUnexpectedData",
       "msg": "Marker address already contains data"
     },
     {
-      "code": 6036,
+      "code": 6039,
       "name": "PreExistingRoot",
       "msg": "The commitment tree root is already stored"
     },
     {
-      "code": 6037,
+      "code": 6040,
       "name": "UnsupportedStateSchema",
       "msg": "PAState schema version is not the one this program binary reads; migrate the account first"
     },
     {
-      "code": 6038,
+      "code": 6041,
       "name": "ZeroLogicRefNotAllowed",
       "msg": "Zero logic ref not allowed"
     },
     {
-      "code": 6039,
+      "code": 6042,
       "name": "LogicRefAlreadyDenied",
       "msg": "Logic ref is already on that denylist"
     },
     {
-      "code": 6040,
+      "code": 6043,
       "name": "ResourceWithDeniedLogicRef",
       "msg": "A resource's logic ref is on the denylist for its side"
     },
     {
-      "code": 6041,
+      "code": 6044,
       "name": "OwnableUnauthorizedAccount",
       "msg": "The signer is not the adapter's owner"
     },
     {
-      "code": 6042,
+      "code": 6045,
       "name": "OwnableInvalidOwner",
       "msg": "The zero key cannot be the owner"
     },
     {
-      "code": 6043,
+      "code": 6046,
       "name": "InvalidUpgradeBuffer",
       "msg": "Buffer is not a loader buffer holding a program"
     },
     {
-      "code": 6044,
+      "code": 6047,
       "name": "InvalidInitialization",
       "msg": "The protocol adapter is already initialized"
     }

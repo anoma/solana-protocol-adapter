@@ -222,7 +222,7 @@ describe("settlement", () => {
           .accountsPartial({ verifierRouterProgram: fakeRouter })
           .signers([payer])
           .rpc(),
-        { program, error: "VerifierRouterFailed" },
+        { program, error: "InvalidVerifierRouter" },
       );
     });
 
@@ -248,11 +248,11 @@ describe("settlement", () => {
       );
     });
 
-    it("rejects unregistered forwarder program in remaining_accounts", async () => {
+    it("rejects a forwarder account that is not the program the external call names", async () => {
       // Pass correct nullifier PDAs but replace the forwarder program ID with
-      // a random pubkey. The program searches external_accounts (everything
-      // after the nullifier slots) for the forwarder and fails with
-      // UnregisteredForwarder when it can't find it.
+      // a random pubkey. The first account of the external call's segment
+      // (after the nullifier slots) must be the program the call names, so
+      // settlement fails with ForwarderProgramMismatch.
       const authority = await funder.fresh(2);
 
       const mismatchFixture = await loadFixture("batch_groth16_mismatch.json");
@@ -275,7 +275,7 @@ describe("settlement", () => {
         settleFromTxDataBuilder(authority.publicKey, uploadId, txData, DUMMY_ROOT_MARKER, remainingAccounts)
           .signers([authority])
           .rpc(),
-        { program, error: "UnregisteredForwarder" },
+        { program, error: "ForwarderProgramMismatch" },
       );
     });
   });
