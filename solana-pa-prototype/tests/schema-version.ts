@@ -29,7 +29,7 @@ import {
 } from "./utils/adapterSuite";
 
 describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
-  const { funder, uploadTxData, initTxData, keepTxData, closeTxData, settleFixtureViaTxData } = useAdapterSuite();
+  const { funder, uploadTxData, initTxData, keepTxData, closeTxData, uploadAndSettle } = useAdapterSuite();
 
   const setSchemaVersion = (version: number) =>
     program.methods
@@ -160,7 +160,7 @@ describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
           const fx = await loadFixture("wrong_root.json");
           const payload = Buffer.from(fx.tx_b64, "base64");
           const remaining = buildSettleRemainingAccounts(deriveNullifierAccounts(fx.consumed_nullifiers_b64));
-          return settleFixtureViaTxData(payload, remaining, { newRootMarker: DUMMY_ROOT_MARKER });
+          return uploadAndSettle(payload, remaining, { newRootMarker: DUMMY_ROOT_MARKER });
         },
       },
       {
