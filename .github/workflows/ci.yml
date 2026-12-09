@@ -128,6 +128,36 @@ jobs:
         working-directory: ./solana-pa-prototype
         run: ./scripts/ops.sh harness-test
 
+  # fixture-gen (tools/fixture-gen, its own workspace), which generates every
+  # committed fixture: its format check, clippy and tests. The tests execute
+  # guests in risc0's dev mode, so they need no prover, toolchain or container.
+  fixture-gen:
+    name: Fixture Gen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt, clippy
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: solana-pa-prototype/tools/fixture-gen
+
+      - name: Check formatting and run clippy
+        working-directory: ./solana-pa-prototype
+        run: ./scripts/ops.sh fixture-gen-lint
+
+      - name: Run tests
+        working-directory: ./solana-pa-prototype
+        run: ./scripts/ops.sh fixture-gen-test
+
   # The integration-test harness ships the programs it loads; each must be
   # the deterministic build of this commit.
   harness-programs:

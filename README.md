@@ -75,7 +75,8 @@ entry point for one fixture.
 | `./scripts/dev.sh release-build` | Production build (verifies dev-only instructions are absent) |
 | `./scripts/dev.sh validator` | Start a local validator with the devnet programs (verifier stack, Program Metadata), without the workspace programs |
 | `./scripts/dev.sh validator-deploy` | Build, start a validator with every program loaded at genesis, and keep it running for external clients |
-| `./scripts/dev.sh gen-fixtures` / `regen-fixtures` / `fixture-test` | Fixture generation and fixture-gen's tests |
+| `./scripts/dev.sh gen-fixtures` / `regen-fixtures` | Fixture generation |
+| `./scripts/dev.sh fixture-gen-lint` / `fixture-gen-test` | fixture-gen's format check and clippy / its tests in risc0's dev mode (guests execute, nothing is proven; a proving test fails without `RISC0_DEV_MODE=1`), as CI's Fixture Gen job runs them (`dev.sh clippy` runs `fixture-gen-lint` too) |
 | `./scripts/dev.sh harness-lint` | The integration-test harness's format check and clippy, as CI's Harness job runs them (`dev.sh clippy` runs it too) |
 | `./scripts/dev.sh harness-test [--e2e]` | The integration-test harness's tests on surfpool, and its e2e environment's unit tests; with `--e2e`, its e2e cases with real proofs, on surfpool (`E2E_RUNTIME=devnet` on a fork of devnet, `DEVNET_RPC_URL`), in release mode, proven by the queue (`QUEUE_BASE_URL`, `QUEUE_AUTH_TOKEN`) or with `E2E_PROVER=local` on this machine. The suite refuses `E2E_RUNTIME=cluster`, which runs only a consumer's explicit settlement e2e tests (the forwarder's wrap, transfer and unwrap) |
 | `./scripts/dev.sh upgrade-check` | On a fresh local validator, initialize the PA and upgrade it through its own `upgrade`; require the result to be the deterministic build |

@@ -62,7 +62,7 @@ sync_lockfiles() {
 # no arguments; the ones that pass their arguments to ops.sh are checked
 # there.
 case "${1:-}" in
-  shell|fmt|clippy|lock-sync|fixture-test|ops-flags-test|lockfiles-test|update-deps|clean|coverage|test|anchor-build|release-build)
+  shell|fmt|clippy|lock-sync|ops-flags-test|lockfiles-test|update-deps|clean|coverage|test|anchor-build|release-build)
     if [[ $# -gt 1 ]]; then
       echo "❌ $1 takes no arguments (got: ${*:2})" >&2
       exit 1
@@ -97,7 +97,7 @@ case "${1:-}" in
     run_in_project "./scripts/ops.sh build-release"
     ;;
 
-  anchor-test|deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|migrate-state|pause|unpause|status|balance|idl-publish|verify-build|upgrade-check|harness-programs|refresh-devnet-programs|idl-write|idl-check|validator|validator-deploy|lock-check|harness-lint|harness-test)
+  anchor-test|deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|migrate-state|pause|unpause|status|balance|idl-publish|verify-build|upgrade-check|harness-programs|refresh-devnet-programs|idl-write|idl-check|validator|validator-deploy|lock-check|harness-lint|harness-test|fixture-gen-lint|fixture-gen-test)
     # Same command in ops.sh, which takes and checks the arguments; see its
     # usage for each one's flags and semantics.
     run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
@@ -116,13 +116,6 @@ case "${1:-}" in
 
   lock-sync)
     sync_lockfiles
-    ;;
-
-  fixture-test)
-    # The fixture-gen test module documents requiring RISC0_DEV_MODE=1: its
-    # transaction-building tests execute guests without proving. Without it
-    # they run real succinct proving in parallel and OOM the machine.
-    run_in_project "RISC0_DEV_MODE=1 RISC0_SKIP_BUILD=1 cargo test --manifest-path tools/fixture-gen/Cargo.toml"
     ;;
 
   ops-flags-test)
@@ -144,11 +137,11 @@ case "${1:-}" in
     ;;
 
   fmt)
-    run_in_project "cargo fmt --all -- --check && cargo fmt --manifest-path tools/fixture-gen/Cargo.toml --all -- --check && yarn run lint"
+    run_in_project "cargo fmt --all -- --check && yarn run lint"
     ;;
 
   clippy)
-    run_in_project "./scripts/ops.sh clippy && cargo clippy --manifest-path tools/fixture-gen/Cargo.toml --all-targets -- -D warnings && ./scripts/ops.sh harness-lint"
+    run_in_project "./scripts/ops.sh clippy && ./scripts/ops.sh fixture-gen-lint && ./scripts/ops.sh harness-lint"
     ;;
 
   coverage)
@@ -236,8 +229,8 @@ PYEOF
     echo "Commands:"
     echo "  shell        Enter the Nix development shell"
     echo "  test         Run Rust tests"
-    echo "  fmt          Check formatting: Rust (the programs, fixture-gen) and TypeScript (prettier)"
-    echo "  clippy       Run clippy lints, and harness-lint"
+    echo "  fmt          Check formatting: Rust (the programs) and TypeScript (prettier)"
+    echo "  clippy       Run clippy lints, fixture-gen-lint and harness-lint"
     echo "  anchor-build Build Anchor programs (development build, dev-teardown enabled)"
     echo "  release-build Build the production binaries (no dev features; verifies each"
     echo "               IDL is the development IDL minus the declared dev-only instructions)"
@@ -252,7 +245,8 @@ PYEOF
     echo "  regen-fixtures <real|mock> [--out DIR] [--salt SALT] [--kind-tree PATH]"
     echo "               Regenerate the complete fixture set for one proof mode"
     echo "               (sequential; real mode is hours of CPU proving)"
-    echo "  fixture-test Run fixture-gen tests"
+    echo "  fixture-gen-lint fixture-gen's format check and clippy"
+    echo "  fixture-gen-test fixture-gen's tests (risc0 dev mode: nothing is proven)"
     echo "  harness-programs [--check]"
     echo "               Write the integration-test harness's program binaries (the"
     echo "               deterministic builds); --check fails when they are not"
