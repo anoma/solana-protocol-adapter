@@ -38,7 +38,7 @@ describe("protocol-adapter (Multi-action transfer-shape settlement)", () => {
     const { uploadId, txData } = await uploadTxData(authority, payload);
     const nullifierAccounts = deriveNullifierAccounts(fx.consumed_nullifiers_b64);
 
-    // Full CU budget but NO requestHeapFrame: only the default heap. The
+    // A submitter's compute limit but NO requestHeapFrame: only the default heap. The
     // adapter must fail on memory exhaustion — its allocator writing past the
     // default heap into the unallocated region — not at a later check (e.g. the
     // dummy root marker) reached after the heap survived: that would mean

@@ -44,7 +44,7 @@ export function migrateState(program: Program<ProtocolAdapter>, authority: Publi
  * since it hashes the whole buffer (sha256's cost grows with the length)
  * before the loader's own work.
  */
-export const MAX_COMPUTE_UNIT_LIMIT = 1_400_000;
+const MAX_COMPUTE_UNIT_LIMIT = 1_400_000;
 
 /**
  * `upgrade` by the owner: the program's code becomes `buffer`'s, a loader
