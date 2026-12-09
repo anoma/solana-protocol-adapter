@@ -50,12 +50,14 @@ Commands:
                          program's canonical Program Metadata IDL account;
                          signer must be the upgrade authority, so only
                          before init)
-  test [--cluster <c>] [--mode <m>] [spec file...]
+  anchor-test [--cluster <c>] [--mode <m>] [spec file...]
                          No cluster: full deterministic local integration
                          flow, every spec file on one validator it starts.
                          With a cluster (localnet: the validator already
-                         running): proves a fixture set for the
-                         deployment (new salt, PA_KIND_TREE), then runs the
+                         running): proves a real fixture set for the
+                         deployment (new salt, PA_KIND_TREE; through the
+                         workers queue when QUEUE_BASE_URL is set, else
+                         locally), then runs the
                          spec files that build on any state, without the
                          tests tagged @localnet, against the programs
                          deployed there; on devnet/mainnet, refused when the
@@ -120,10 +122,8 @@ Flags:
 Each command takes only the flags and arguments shown for it, and refuses
 any other.
 
-  --cluster <c>    Target cluster: required by deploy, upgrade, init,
-                   set-kind-tree-root, deny-logic-refs, migrate-state,
-                   pause, unpause, status, balance and idl-publish;
-                   optional for test and verify-build. Program addresses
+  --cluster <c>    Target cluster: required by the cluster operations,
+                   optional for anchor-test and verify-build. Program addresses
                    come from env/localnet.env and, for another cluster,
                    env/<cluster>.env on top; a
                    first deploy reads each program's keypair path from the
@@ -141,7 +141,7 @@ any other.
   --no-idl         build-dev: skip IDL generation (faster compile check)
   --dev-teardown   deploy/upgrade: build with the dev-teardown feature
                    (close_markers_batch enabled). Localnet only.
-  --mode <m>       test: real runs the suite against Groth16 fixtures and
+  --mode <m>       anchor-test: real runs the suite against Groth16 fixtures and
                    the devnet-cloned verifier; mock runs it against mock
                    fixtures and the localnet mock verifier, and is refused
                    with --cluster. validator-deploy: builds the PA with
@@ -176,7 +176,8 @@ SPEC_FILES=()
 GIVEN_FLAGS=()
 
 # What each command takes: its flags, and "target" for the [target] argument
-# (test takes spec files in its place). Anything else given to it is refused.
+# (anchor-test takes spec files in its place). Anything else given to it is
+# refused.
 CLUSTER_FLAGS="--cluster --wallet --url"
 declare -A COMMAND_FLAGS=(
   [deploy]="target ${CLUSTER_FLAGS} --dev-teardown"
@@ -190,7 +191,7 @@ declare -A COMMAND_FLAGS=(
   [unpause]="$CLUSTER_FLAGS"
   [status]="$CLUSTER_FLAGS"
   [balance]="$CLUSTER_FLAGS"
-  [test]="${CLUSTER_FLAGS} --mode"
+  [anchor-test]="${CLUSTER_FLAGS} --mode"
   [verify-build]="$CLUSTER_FLAGS"
   [build-dev]="--no-idl"
   [build-release]=""
@@ -214,47 +215,40 @@ takes() {
 }
 
 while [[ $# -gt 0 ]]; do
+  [[ "$1" != --* ]] || GIVEN_FLAGS+=("$1")
   case "$1" in
     --cluster)
-      GIVEN_FLAGS+=("$1")
       [[ $# -ge 2 ]] || { echo "❌ --cluster requires a value" >&2; exit 1; }
       CLUSTER="$2"
       shift 2
       ;;
     --wallet)
-      GIVEN_FLAGS+=("$1")
       [[ $# -ge 2 ]] || { echo "❌ --wallet requires a value" >&2; exit 1; }
       WALLET_OVERRIDE="$2"
       shift 2
       ;;
     --url)
-      GIVEN_FLAGS+=("$1")
       [[ $# -ge 2 ]] || { echo "❌ --url requires a value" >&2; exit 1; }
       RPC_OVERRIDE="$2"
       shift 2
       ;;
     --no-idl)
-      GIVEN_FLAGS+=("$1")
       NO_IDL=true
       shift
       ;;
     --dev-teardown)
-      GIVEN_FLAGS+=("$1")
       DEV_TEARDOWN=true
       shift
       ;;
     --check)
-      GIVEN_FLAGS+=("$1")
       CHECK=true
       shift
       ;;
     --e2e)
-      GIVEN_FLAGS+=("$1")
       E2E=true
       shift
       ;;
     --mode)
-      GIVEN_FLAGS+=("$1")
       [[ $# -ge 2 ]] || { echo "❌ --mode requires a value" >&2; exit 1; }
       TEST_MODE="$2"
       shift 2
@@ -266,7 +260,7 @@ while [[ $# -gt 0 ]]; do
     *)
       if [[ -z "$COMMAND" ]]; then
         COMMAND="$1"
-      elif [[ "$COMMAND" == "test" ]]; then
+      elif [[ "$COMMAND" == "anchor-test" ]]; then
         SPEC_FILES+=("$1")
       elif [[ -z "$TARGET" ]]; then
         TARGET="$1"
@@ -1009,7 +1003,7 @@ publish_idl() {
   run_ts scripts/publish-idl.ts "$idl_path"
 }
 
-cmd_test() {
+cmd_anchor_test() {
   require_cmd yarn
   require_cmd node
 
@@ -1230,7 +1224,7 @@ case "$COMMAND" in
     echo "Validator running with programs deployed (pid ${VALIDATOR_PID}); log: ${VALIDATOR_LOG}"
     tail -f "$VALIDATOR_LOG"
     ;;
-  test)
+  anchor-test)
     if [[ -z "$CLUSTER" ]]; then
       # Full deterministic local flow: build, then the spec files
       # (all, or the ones given) on one validator with the programs loaded at
@@ -1249,16 +1243,12 @@ case "$COMMAND" in
     require_cmd solana
     require_cmd solana-keygen
     resolve_cluster
-    cmd_test
+    cmd_anchor_test
     ;;
   deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|migrate-state|pause|unpause|status|balance|idl-publish)
     require_cmd solana
     require_cmd solana-keygen
     resolve_cluster
     "cmd_${COMMAND//-/_}"
-    ;;
-  *)
-    echo "❌ Unknown command: ${COMMAND}" >&2
-    usage
     ;;
 esac

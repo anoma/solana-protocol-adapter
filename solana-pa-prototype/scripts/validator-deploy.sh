@@ -203,6 +203,10 @@ load_program_ids() {
   local files=("${PROJECT_DIR}/env/localnet.env")
   if [[ "$cluster" != "localnet" ]]; then
     file="${PROJECT_DIR}/env/${cluster}.env"
+    if [[ ! -f "$file" ]]; then
+      echo "❌ ${file} does not exist: no cluster '${cluster}' is configured." >&2
+      exit 1
+    fi
     for target in "${PROGRAM_TARGETS[@]}"; do
       var="$(program_id_var "${PROGRAM_BY_TARGET[$target]}")"
       if ! grep -q "^${var}=" "$file"; then

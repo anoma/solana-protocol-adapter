@@ -8,7 +8,7 @@ import path from "path";
 // the localnet mock verifier). The build compiles in its mode's selector
 // (scripts/validator-deploy.sh's use_test_mode_selector); the fixture's
 // selector picks the verifier-entry PDA and the verifier program.
-// A cluster run (ops.sh test) proves its own set for the deployment into
+// A cluster run (ops.sh anchor-test) proves its own set for the deployment into
 // PA_FIXTURE_DIR, each fixture when a test first loads it, under the run's
 // salt (PA_FIXTURE_SALT) and the deployment's kind tree (PA_KIND_TREE).
 const MODE = process.env.PA_TEST_MODE ?? "real";

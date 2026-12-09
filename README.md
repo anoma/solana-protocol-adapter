@@ -116,7 +116,7 @@ Inside the shell, from `solana-pa-prototype/`:
 ./scripts/ops.sh build-dev
 
 # Run one spec file on a fresh validator (it initializes what it needs)
-./scripts/ops.sh test tests/settle.ts
+./scripts/ops.sh anchor-test tests/settle.ts
 ```
 
 ---

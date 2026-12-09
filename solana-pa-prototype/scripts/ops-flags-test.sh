@@ -28,12 +28,12 @@ expect() {
 }
 
 # The first failure after the check on a cluster command: no env file.
-NO_CLUSTER="env/nowhere.env names no address"
+NO_CLUSTER="no cluster 'nowhere' is configured"
 
 echo "== refused"
 expect "deploy takes no --mode" deploy --mode mock --cluster localnet
 expect "deploy takes no --e2e" deploy --e2e --cluster localnet
-expect "test takes no --dev-teardown" test --dev-teardown
+expect "anchor-test takes no --dev-teardown" anchor-test --dev-teardown
 expect "status takes no --check" status --check --cluster localnet
 expect "build-release takes no --no-idl" build-release --no-idl
 expect "lock-check takes no --cluster" lock-check --cluster devnet
@@ -41,16 +41,16 @@ expect "harness-programs takes no --cluster" harness-programs --check --cluster 
 expect "upgrade-check takes no --url" upgrade-check --url http://127.0.0.1:1
 expect "unit-test takes no --wallet" unit-test --wallet w.json
 expect "init takes no target (got 'pa')" init pa --cluster localnet
-expect "Unknown flag: --prebuilt" test --prebuilt --cluster localnet
-expect "test takes --wallet and --url only with --cluster" test --wallet w.json
+expect "Unknown flag: --prebuilt" anchor-test --prebuilt --cluster localnet
+expect "anchor-test takes --wallet and --url only with --cluster" anchor-test --wallet w.json
 expect "verify-build takes --wallet and --url only with --cluster" verify-build --url http://127.0.0.1:1
 expect "Unknown command: nonsense" nonsense
-PA_TEST_MODE=bogus expect "test mode must be 'real' or 'mock', got 'bogus'" test
+PA_TEST_MODE=bogus expect "test mode must be 'real' or 'mock', got 'bogus'" anchor-test
 expect "test mode must be 'real' or 'mock', got 'bogus'" validator-deploy --mode bogus
 # A run against a deployment, localnet's running validator included, proves
 # real fixtures.
 expect "Mock mode (--mode mock or PA_TEST_MODE=mock) runs only in the full local flow" \
-  test --mode mock --cluster localnet
+  anchor-test --mode mock --cluster localnet
 
 echo "== accepted"
 for command in deploy upgrade idl-publish; do
@@ -61,7 +61,7 @@ expect "$NO_CLUSTER" upgrade --dev-teardown --cluster nowhere
 for command in init set-kind-tree-root deny-logic-refs migrate-state pause unpause status balance verify-build; do
   expect "$NO_CLUSTER" "$command" --cluster nowhere --wallet w.json --url http://127.0.0.1:1
 done
-expect "$NO_CLUSTER" test tests/settle.ts --mode real --cluster nowhere --wallet w.json --url http://127.0.0.1:1
+expect "$NO_CLUSTER" anchor-test tests/settle.ts --mode real --cluster nowhere --wallet w.json --url http://127.0.0.1:1
 # A command that reads no PA_TEST_MODE ignores it.
 PA_TEST_MODE=bogus expect "$NO_CLUSTER" status --cluster nowhere
 # The commands without a cluster or a target: each flag passes the flag check,

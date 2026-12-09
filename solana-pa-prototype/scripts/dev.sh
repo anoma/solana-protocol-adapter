@@ -97,29 +97,9 @@ case "${1:-}" in
     run_in_project "./scripts/ops.sh build-release"
     ;;
 
-  anchor-test)
-    # ops.sh owns the dispatch: no --cluster runs the full deterministic local
-    # flow; a cluster (localnet: the validator already running) runs the
-    # cluster-safe subset against the programs deployed there.
-    shift
-    run_in_project "./scripts/ops.sh $(printf '%q ' test "$@")"
-    ;;
-
-  deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|migrate-state|pause|unpause|status|balance|idl-publish|verify-build|upgrade-check|harness-programs|refresh-devnet-programs|idl-write|idl-check)
-    # Cluster operations — see ./scripts/ops.sh for flags and semantics.
-    run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
-    ;;
-
-  validator)
-    # ops.sh validator uses start_validator (validator-deploy.sh), which loads
-    # the devnet programs and preloads the marker fixtures — a bare validator
-    # cannot settle anything.
-    run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
-    ;;
-
-  validator-deploy)
-    # Like validator, but also builds and deploys all programs first and
-    # keeps the validator running for external clients (test harnesses).
+  anchor-test|deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|migrate-state|pause|unpause|status|balance|idl-publish|verify-build|upgrade-check|harness-programs|refresh-devnet-programs|idl-write|idl-check|validator|validator-deploy|lock-check|harness-lint|harness-test)
+    # Same command in ops.sh, which takes and checks the arguments; see its
+    # usage for each one's flags and semantics.
     run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
     ;;
 
@@ -138,20 +118,11 @@ case "${1:-}" in
     sync_lockfiles
     ;;
 
-  lock-check)
-    run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
-    ;;
-
   fixture-test)
     # The fixture-gen test module documents requiring RISC0_DEV_MODE=1: its
     # transaction-building tests execute guests without proving. Without it
     # they run real succinct proving in parallel and OOM the machine.
     run_in_project "RISC0_DEV_MODE=1 RISC0_SKIP_BUILD=1 cargo test --manifest-path tools/fixture-gen/Cargo.toml"
-    ;;
-
-  harness-lint|harness-test)
-    # The integration-test harness's checks — see ./scripts/ops.sh.
-    run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
     ;;
 
   ops-flags-test)
