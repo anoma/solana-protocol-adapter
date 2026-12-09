@@ -874,11 +874,14 @@ fn execute_settlement(
     // transactions stay valid as the tree advances; Solana cannot create an
     // undeclared account, so the marker is required then.
     if created_count == 0 {
-        require!(accounts.new_root_marker.is_none(), PAError::RootPdaMismatch);
+        require!(
+            accounts.new_root_marker.is_none(),
+            PAError::RootMarkerUnexpected
+        );
     } else {
         state.root = merkle::current_root(state).into();
         let new_root = state.root;
-        let new_root_marker = accounts.new_root_marker.ok_or(PAError::RootPdaMismatch)?;
+        let new_root_marker = accounts.new_root_marker.ok_or(PAError::RootMarkerMissing)?;
         root::create_root_marker(
             &crate::ID,
             pa_state_key,
@@ -1071,7 +1074,7 @@ pub struct Execute<'info> {
     pub new_root_marker: Option<UncheckedAccount<'info>>,
 
     /// CHECK: The build's verifier router (`RISC_ZERO_VERIFIER_ROUTER`).
-    #[account(address = RISC_ZERO_VERIFIER_ROUTER @ PAError::VerifierRouterFailed)]
+    #[account(address = RISC_ZERO_VERIFIER_ROUTER @ PAError::InvalidVerifierRouter)]
     pub verifier_router_program: UncheckedAccount<'info>,
 
     /// CHECK: Router state PDA - validated by verifier_router during CPI.
@@ -1116,7 +1119,7 @@ pub struct ExecuteFromTxData<'info> {
     pub new_root_marker: Option<UncheckedAccount<'info>>,
 
     /// CHECK: The build's verifier router (`RISC_ZERO_VERIFIER_ROUTER`).
-    #[account(address = RISC_ZERO_VERIFIER_ROUTER @ PAError::VerifierRouterFailed)]
+    #[account(address = RISC_ZERO_VERIFIER_ROUTER @ PAError::InvalidVerifierRouter)]
     pub verifier_router_program: UncheckedAccount<'info>,
 
     /// CHECK: Router state PDA - validated by verifier_router during CPI.

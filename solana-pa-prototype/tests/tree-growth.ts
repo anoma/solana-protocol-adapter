@@ -119,7 +119,7 @@ describe("protocol-adapter (Tree growth and multi-settlement)", () => {
         buildSettleRemainingAccounts(deriveNullifierAccounts(fixture.consumed_nullifiers_b64)),
         { newRootMarker: null },
       ),
-      { program, error: "RootPdaMismatch" },
+      { program, error: "RootMarkerMissing" },
     );
   });
 
@@ -171,7 +171,7 @@ describe("protocol-adapter (Tree growth and multi-settlement)", () => {
         buildSettleRemainingAccounts(deriveNullifierAccounts(fixture.consumed_nullifiers_b64)),
         { newRootMarker: deriveRootPda(Buffer.from(root)) },
       ),
-      { program, error: "RootPdaMismatch" },
+      { program, error: "RootMarkerUnexpected" },
     );
   });
 
