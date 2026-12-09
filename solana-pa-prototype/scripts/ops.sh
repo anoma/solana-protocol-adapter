@@ -449,13 +449,13 @@ upgrade_through_program() {
   print_explorer_link "$program_id"
 }
 
-# Build what deploy/upgrade ships, into target/deploy/: by default each
-# target's deterministic build at this cluster's addresses and build
-# configuration, the binary verify-build and a remote verification
-# reproduce, then the production IDLs and types the TS scripts import. The
-# build runs here, immediately before shipping, so the binary shipped is never
-# whatever another build (a development, mock-selector or other cluster's
-# build) last left in target/deploy/.
+# Build what deploy/upgrade ships, into target/deploy/: by default the
+# production IDLs and types the TS scripts import, then each target's
+# deterministic build at this cluster's addresses and build configuration,
+# the binary verify-build and a remote verification reproduce. The build runs
+# here, immediately before shipping, so the binary shipped is never whatever
+# another build (a development, mock-selector or other cluster's build) last
+# left in target/deploy/.
 build_for_deploy() {
   if [[ "$DEV_TEARDOWN" == "true" ]]; then
     if [[ "$ALLOW_DEV_TEARDOWN" != "true" ]]; then
@@ -886,8 +886,8 @@ require_deployed_pa_is() {
 # harness-programs --check holds to the source, is initialized (so its
 # upgrade authority is its own PDA and upgrade goes through its `upgrade`),
 # then upgraded. upgrade-program.ts requires the program to run the buffer's
-# code after the upgrade, and this the harness's build, so the buffer the
-# upgrade shipped is that build.
+# code after the upgrade, and this check requires it to run the harness's
+# build, so the buffer the upgrade shipped is that build.
 cmd_upgrade_check() {
   local harness_pa="${HARNESS_PROGRAMS_DIR}/protocol_adapter.so" expected
   expected="$(solana-verify get-executable-hash "$harness_pa")"
