@@ -37,7 +37,7 @@ On devnet and mainnet, `deploy pa` publishes the IDL and stops before `initializ
 
 On localnet, `deploy pa` publishes no IDL and initializes at once.
 
-`deploy` builds the production binary by default and verifies that `close_markers_batch` — a development-only instruction that deletes nullifier markers, i.e. replay protection — is absent from it. Passing `--dev-teardown` opts into the development build, which carries `close_markers_batch`; it is refused on every cluster but localnet, so a live deployment never has an instruction that deletes replay protection.
+`deploy` and `upgrade` ship each target's deterministic `solana-verify` build (Verified builds, below), made at the cluster's addresses and build configuration (`env/<cluster>.env`) immediately before shipping, and verify that `close_markers_batch` — a development-only instruction that deletes nullifier markers, i.e. replay protection — is absent from its production IDL. Whatever another build left in `target/deploy` is never shipped. Passing `--dev-teardown` opts into the development build, which carries `close_markers_batch`; it is refused on every cluster but localnet, so a live deployment never has an instruction that deletes replay protection.
 
 `idl-publish` stores each program's production IDL (`idl-publish pa` or `btf`; both by default) in the program's canonical Program Metadata IDL account on chain, so explorers and generic Anchor clients decode the deployment's instructions and events without out-of-band files. It rebuilds the production IDL (which self-checks that no dev-only instruction leaks into it), writes it through the `@solana-program/program-metadata` library (`client/programMetadata.ts`), then verifies the cluster serves exactly the published file. Its signer must be the program's upgrade authority, so it runs only before `initialize`: `deploy` runs it, and a rerun of `idl-publish` repeats it when that step failed.
 
@@ -81,16 +81,16 @@ The development build's `dev_set_schema_version` instruction exists only to test
 
 ### Verified (reproducible) builds
 
-The deployed PA should be the deterministic `solana-verify` Docker build, so the on-chain bytes are checkable against this repo:
+Every program `deploy` and `upgrade` ship is the deterministic `solana-verify` Docker build, so the on-chain bytes are checkable against this repo:
 
 ```sh
 ./scripts/dev.sh verify-build --cluster devnet      # build + compare against deployed
-./scripts/dev.sh upgrade pa --cluster devnet --prebuilt   # ship that exact artifact
+./scripts/dev.sh upgrade pa --cluster devnet        # build again + ship that build
 ```
 
-`verify-build` needs solana-verify 0.5.2 (`cargo install solana-verify --version 0.5.2 --locked`). It builds with the pinned image (`[workspace.metadata.cli]` in `Cargo.toml` selects it — keep it in lockstep with `flake.nix`) for SBPF v3, the architecture every build of these programs targets, and fails loudly if the deployed program doesn't match. **A normal build overwrites the artifact with non-matching bytes** — after any `anchor-build`, `release-build`, `anchor-test`, `idl-publish`, or `deploy`/`upgrade` without `--prebuilt`, rerun `verify-build` before an upgrade you intend to keep verified. `verify-build` builds only the PA. To validate the artifact behaviorally before shipping, with every program's production binary in `target/deploy` (`release-build`, then `verify-build`) and the `PA_*` initialization variables exported: `dev.sh validator` (backgrounded), `dev.sh deploy --cluster localnet --prebuilt`, `dev.sh anchor-test --cluster localnet --prebuilt`.
+The deterministic build needs solana-verify 0.5.2 (`cargo install solana-verify --version 0.5.2 --locked`). It builds with the pinned image (`[workspace.metadata.cli]` in `Cargo.toml` selects it — keep it in lockstep with `flake.nix`) for SBPF v3, the architecture every build of these programs targets. `verify-build` builds only the PA, and fails loudly if the deployed program doesn't match. To validate the build behaviorally before shipping, with the `PA_*` initialization variables exported: `dev.sh validator` (backgrounded), `dev.sh deploy --cluster localnet`, `dev.sh anchor-test --cluster localnet --prebuilt`.
 
-The integration-test harness ships the deterministic builds of the four programs it loads, the PA, the mock verifier, the test forwarder and the block-time forwarder (`HARNESS_PROGRAMS` in `scripts/ops.sh`), at the local addresses (`crates/integration-test/programs/`), so a repository pinning the harness runs exactly the programs of the tag it pins. A change to any of these programs' source changes its build: rewrite the copies in the same change with `./scripts/dev.sh harness-programs`, which CI's Harness Programs job checks (`harness-programs --check`). Like `verify-build`, it overwrites `target/deploy`.
+The integration-test harness ships the deterministic builds of the four programs it loads, the PA, the mock verifier, the test forwarder and the block-time forwarder (`HARNESS_PROGRAMS` in `scripts/ops.sh`), at the local addresses (`crates/integration-test/programs/`), so a repository pinning the harness runs exactly the programs of the tag it pins. A change to any of these programs' source changes its build: rewrite the copies in the same change with `./scripts/dev.sh harness-programs`, which CI's Harness Programs job checks (`harness-programs --check`).
 
 The deployment is then reproduced and checked with:
 

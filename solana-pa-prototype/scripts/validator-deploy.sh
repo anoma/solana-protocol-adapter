@@ -532,7 +532,7 @@ build_dev_idls() {
 
 # The production IDLs and TypeScript types alone, without the SBF compile:
 # what the operator scripts compile against. target/deploy keeps the artifact
-# already there, such as the deterministic build a --prebuilt upgrade ships.
+# already there, such as the deterministic build a deploy or upgrade ships.
 build_release_idls() {
   local name
   load_workspace_programs

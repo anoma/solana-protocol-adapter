@@ -128,10 +128,8 @@ Flags:
   --no-idl         build-dev: skip IDL generation (faster compile check)
   --dev-teardown   deploy/upgrade: build with the dev-teardown feature
                    (close_markers_batch enabled). Localnet only.
-  --prebuilt       deploy/upgrade: ship the existing target/deploy artifacts
-                   without rebuilding (for verify-build output); test: run the
-                   cluster run against the programs already deployed (a
-                   running local validator included)
+  --prebuilt       test: run the cluster run against the programs already
+                   deployed (a running local validator included)
   --mode <m>       test: real runs the suite against Groth16 fixtures and
                    the devnet-cloned verifier; mock runs it against mock
                    fixtures and the localnet mock verifier. mock is
@@ -228,6 +226,10 @@ done
 
 validate_test_mode "$TEST_MODE"
 [[ -n "$COMMAND" ]] || usage
+if [[ "$PREBUILT" == "true" && "$COMMAND" != "test" ]]; then
+  echo "❌ --prebuilt applies to test only; deploy and upgrade always ship the deterministic build they make." >&2
+  exit 1
+fi
 
 # ---------- cluster resolution ----------
 
@@ -445,30 +447,14 @@ upgrade_through_program() {
   print_explorer_link "$program_id"
 }
 
+# Build what deploy/upgrade ships, into target/deploy/: by default each
+# target's deterministic build at this cluster's addresses and build
+# configuration, the binary verify-build and a remote verification
+# reproduce, then the production IDLs and types the TS scripts import. The
+# build runs here, immediately before shipping, so the binary shipped is never
+# whatever another build (a development, mock-selector or other cluster's
+# build) last left in target/deploy/.
 build_for_deploy() {
-  if [[ "$PREBUILT" == "true" ]]; then
-    if [[ "$DEV_TEARDOWN" == "true" ]]; then
-      echo "❌ --prebuilt and --dev-teardown are contradictory: --prebuilt deploys" >&2
-      echo "   existing artifacts without building anything." >&2
-      exit 1
-    fi
-    # Deploy the artifacts already in target/deploy/ — the path for shipping
-    # a solana-verify deterministic build, which a rebuild here would clobber —
-    # with the production IDLs and types the upgrade's script imports.
-    local t so
-    for t in $(resolve_targets "$TARGET"); do
-      so="target/deploy/${PROGRAM_BY_TARGET[$t]}.so"
-      if [[ ! -f "$so" ]]; then
-        echo "❌ --prebuilt: ${so} does not exist. Build it first (e.g. verify-build" >&2
-        echo "   for the PA's deterministic artifact, build-release for the rest)." >&2
-        exit 1
-      fi
-    done
-    echo "    Deploying prebuilt artifacts from target/deploy/ (no build)."
-    build_release_idls
-    return 0
-  fi
-
   if [[ "$DEV_TEARDOWN" == "true" ]]; then
     if [[ "$ALLOW_DEV_TEARDOWN" != "true" ]]; then
       echo "❌ --dev-teardown is refused on ${CLUSTER}: close_markers_batch deletes" >&2
@@ -477,9 +463,20 @@ build_for_deploy() {
       exit 1
     fi
     build_programs_dev
-  else
-    build_programs_release
+    return 0
   fi
+
+  local t name
+  for t in $(resolve_targets "$TARGET"); do
+    deterministic_build "${PROGRAM_BY_TARGET[$t]}"
+  done
+  build_release_idls
+  for t in $(resolve_targets "$TARGET"); do
+    name="${PROGRAM_BY_TARGET[$t]}"
+    if [[ "${PROGRAM_DEV_FEATURES[$name]}" != "-" ]]; then
+      assert_release_idl_lacks_dev_only "$name"
+    fi
+  done
 }
 
 # The path of <name>'s keypair, from the uncommitted env/<cluster>.keys.env
@@ -853,9 +850,8 @@ cmd_idl_check() {
 
 # Deterministic (verifiable) build of the PA via solana-verify's pinned
 # Docker image; with a cluster, also compares against the deployed program's
-# hash. The resulting target/deploy/protocol_adapter.so is the artifact that
-# must be shipped (deploy/upgrade --prebuilt) for verification to succeed —
-# any local rebuild produces different bytes.
+# hash. deploy and upgrade ship this same build, made at their cluster's
+# addresses and build configuration.
 cmd_verify_build() {
   deterministic_build protocol_adapter
 
@@ -872,7 +868,7 @@ cmd_verify_build() {
       echo "✅ Deployed program matches the deterministic build."
     else
       echo "❌ Deployed program does NOT match the deterministic build."
-      echo "   Ship the artifact with: ./scripts/dev.sh upgrade pa --cluster ${CLUSTER} --prebuilt"
+      echo "   Ship it with: ./scripts/dev.sh upgrade pa --cluster ${CLUSTER}"
       exit 1
     fi
   fi
