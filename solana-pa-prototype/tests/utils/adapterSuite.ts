@@ -21,7 +21,7 @@ import { BlockTimeForwarder } from "../../target/types/block_time_forwarder";
 import { ProtocolAdapter } from "../../target/types/protocol_adapter";
 import { TestForwarder } from "../../target/types/test_forwarder";
 import { MockVerifier } from "../../target/types/mock_verifier";
-import { MAX_COMPUTE_UNIT_LIMIT, initializeAdapter, pauseAdapter } from "../../client/instructions";
+import { initializeAdapter, pauseAdapter } from "../../client/instructions";
 import { parseCpiEvents } from "../../client/events";
 import { confirmedProvider } from "../../client/provider";
 import { deployedExecutableHash, executableHash, programDataCode } from "../../client/upgrade";
@@ -47,6 +47,7 @@ import {
   initTxData as initTxDataOf,
   makeFunder,
   sendSettlementV1,
+  SETTLE_COMPUTE_UNIT_LIMIT,
   SETTLE_HEAP_FRAME_BYTES,
   solanaCli,
   TxDataUpload,
@@ -269,16 +270,16 @@ export async function upgradeThroughProgram(
   await waitForSlotPast(provider.connection, tx.slot);
 }
 
-/** The full CU budget and, unless `heapFrame` is false, the 256 KiB heap frame settlement needs. */
+/** The compute limit a submitter states and, unless `heapFrame` is false, the heap frame settlement needs. */
 function settleBudget(heapFrame: boolean) {
   return [
-    ComputeBudgetProgram.setComputeUnitLimit({ units: MAX_COMPUTE_UNIT_LIMIT }),
+    ComputeBudgetProgram.setComputeUnitLimit({ units: SETTLE_COMPUTE_UNIT_LIMIT }),
     ...(heapFrame ? [ComputeBudgetProgram.requestHeapFrame({ bytes: SETTLE_HEAP_FRAME_BYTES })] : []),
   ];
 }
 
 /**
- * `execute_from_txdata` with the full CU budget and, unless `heapFrame` is
+ * `execute_from_txdata` with a submitter's compute limit and, unless `heapFrame` is
  * false, the 256 KiB heap frame settlement needs.
  */
 export function settleFromTxDataBuilder(
@@ -324,7 +325,7 @@ export function transactionOf(txB64: string) {
 }
 
 /**
- * `execute` of `transaction` inline, paid by `payer`, with the full CU
+ * `execute` of `transaction` inline, paid by `payer`, with a submitter's compute
  * budget and, unless `heapFrame` is false, the 256 KiB heap frame. Its
  * produced-root marker is the dummy one: every inline settlement the suite
  * sends is one expected to be rejected.
@@ -353,7 +354,7 @@ export function settleBuilder(
 
 /**
  * Send `execute` whose argument is `payload` as it is, bytes that need not
- * encode a `Transaction`, paid and signed by `payer`, with the full CU budget
+ * encode a `Transaction`, paid and signed by `payer`, with a submitter's compute limit
  * and the 256 KiB heap frame: what a client that sends malformed calldata
  * sends. `execute` has one argument, so its instruction data is its IDL
  * discriminator then the argument's bytes.

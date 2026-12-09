@@ -37,6 +37,7 @@ import { assert } from "chai";
 import { execFileSync } from "child_process";
 import { ProtocolAdapter } from "../../target/types/protocol_adapter";
 import { deriveTxDataPda } from "../../client/pda";
+import settlementBudget from "./settlementBudget.json";
 
 /**
  * Fund a keypair from the provider wallet, topping up to the requested amount.
@@ -312,18 +313,20 @@ export async function waitForSlotPast(
   throw new Error(`Timed out waiting for slot past ${targetSlot} after ${timeoutMs}ms`);
 }
 
-/** The heap frame settlement needs: the client requests it for every settlement (anoma-pa-solana-client's `SETTLE_HEAP_FRAME_BYTES`). */
-export const SETTLE_HEAP_FRAME_BYTES = 256 * 1024;
+// The budget a submitter's settlement transaction states: the published
+// client's `SETTLE_COMPUTE_UNIT_LIMIT`, `SETTLE_HEAP_FRAME_BYTES` and
+// `MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES` (the runtime's maximum, which legacy
+// and v0 transactions get by default and a v1 transaction states). The
+// harness's `settlement_budget` test checks the JSON against the client.
 
-/** The compute limit a submitter's settlement transaction states (anoma-pa-solana-client's `SETTLE_COMPUTE_UNIT_LIMIT`). */
-const SETTLE_COMPUTE_UNIT_LIMIT = 500_000;
+/** The compute limit every settlement the suite sends states. */
+export const SETTLE_COMPUTE_UNIT_LIMIT = settlementBudget.computeUnitLimit;
 
-/**
- * The account data a transaction may load: the runtime's maximum (64 MiB),
- * which legacy and v0 transactions get by default and a v1 transaction
- * states (unset, it is 0).
- */
-const MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES = 64 * 1024 * 1024;
+/** The heap frame settlement needs, requested for every settlement. */
+export const SETTLE_HEAP_FRAME_BYTES = settlementBudget.heapFrameBytes;
+
+/** The account data a settlement transaction may load. */
+const MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES = settlementBudget.loadedAccountsDataSizeBytes;
 
 /** A web3.js instruction as @solana/kit's. */
 function kitInstruction(ix: TransactionInstruction): Instruction {
