@@ -75,6 +75,8 @@ Commands:
                          idls/test_forwarder.json
   idl-check              Fail when a committed IDL is not the IDL a fresh
                          production build produces
+  fmt                    Format check: cargo fmt for the workspace, prettier
+                         for the TypeScript (installs the locked packages)
   clippy                 Lint every program, and each one with dev features
                          again with them enabled
   unit-test              The Rust unit tests (cargo test --workspace) at the
@@ -201,6 +203,7 @@ declare -A COMMAND_FLAGS=(
   [build-release]=""
   [idl-write]=""
   [idl-check]=""
+  [fmt]=""
   [clippy]=""
   [unit-test]=""
   [upgrade-check]="--wallet"
@@ -1142,6 +1145,12 @@ case "$COMMAND" in
   idl-check)
     require_cmd anchor
     cmd_idl_check
+    ;;
+  fmt)
+    require_cmd cargo
+    cargo fmt --all -- --check
+    ensure_node_modules
+    yarn run lint
     ;;
   clippy)
     require_cmd cargo

@@ -137,7 +137,7 @@ case "${1:-}" in
     ;;
 
   fmt)
-    run_in_project "cargo fmt --all -- --check && yarn run lint"
+    run_in_project "./scripts/ops.sh fmt"
     ;;
 
   clippy)
