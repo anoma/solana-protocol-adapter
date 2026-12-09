@@ -813,6 +813,9 @@ BUILD_CONFIG_VARS=(RISC_ZERO_VERIFIER_ROUTER RISC_ZERO_VERIFIER_SELECTOR)
 # configuration, which a remote verification repeats.
 deterministic_build() {
   local library="$1" name var env_config=()
+  # The container's cargo re-resolves a Cargo.lock its manifests disagree
+  # with, which would build, and ship, an unreviewed dependency graph.
+  ensure_lockfile_sync
   # A missing solana-verify fails the substitution ("command not found") and
   # the comparison both.
   if [[ "$(solana-verify --version)" != "solana-verify ${SOLANA_VERIFY_VERSION}" ]]; then
@@ -820,9 +823,6 @@ deterministic_build() {
     echo "   cargo install solana-verify --version ${SOLANA_VERIFY_VERSION} --locked" >&2
     exit 1
   fi
-  # The container's cargo re-resolves a Cargo.lock its manifests disagree
-  # with, which would build, and ship, an unreviewed dependency graph.
-  ensure_lockfile_sync
   for name in "${PROGRAM_NAMES[@]}"; do
     env_config+=(--config "env.$(program_id_var "$name")=\"$(get_program_id "$name")\"")
   done

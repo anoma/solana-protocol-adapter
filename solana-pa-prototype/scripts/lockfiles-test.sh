@@ -22,6 +22,8 @@ restore() {
   rm -rf "$scratch"
 }
 trap restore EXIT
+# An interrupt exits, so the manifest and the lockfile are restored then too.
+trap 'exit 130' INT TERM
 
 failures=0
 check() {
