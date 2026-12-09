@@ -58,10 +58,11 @@ sync_lockfiles() {
   done
 }
 
-# The commands handled here alone take no arguments; the ones dispatched to
-# ops.sh are checked there.
+# The commands handled here, and the ones that name a fixed ops.sh call, take
+# no arguments; the ones that pass their arguments to ops.sh are checked
+# there.
 case "${1:-}" in
-  shell|fmt|clippy|lock-sync|fixture-test|ops-flags-test|update-deps|clean|coverage)
+  shell|fmt|clippy|lock-sync|fixture-test|ops-flags-test|update-deps|clean|coverage|test|anchor-build|release-build)
     if [[ $# -gt 1 ]]; then
       echo "❌ $1 takes no arguments (got: ${*:2})" >&2
       exit 1
@@ -81,19 +82,19 @@ case "${1:-}" in
     ;;
 
   test)
-    run_in_project "./scripts/ops.sh $(printf '%q ' unit-test "${@:2}")"
+    run_in_project "./scripts/ops.sh unit-test"
     ;;
 
   anchor-build)
     # Development compile check: dev-teardown enabled, no IDL generation.
     # The production build is `release-build` below.
-    run_in_project "./scripts/ops.sh $(printf '%q ' build-dev --no-idl "${@:2}")"
+    run_in_project "./scripts/ops.sh build-dev --no-idl"
     ;;
 
   release-build)
     # Production build: no dev features; verifies each production IDL is the
     # development IDL minus the declared dev-only instructions.
-    run_in_project "./scripts/ops.sh $(printf '%q ' build-release "${@:2}")"
+    run_in_project "./scripts/ops.sh build-release"
     ;;
 
   anchor-test)
