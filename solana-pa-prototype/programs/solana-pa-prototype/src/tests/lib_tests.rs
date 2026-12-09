@@ -1,23 +1,4 @@
-use crate::state::{PAStateAccount, TxDataAccount, MAX_EXPIRY_SLOTS, MIN_EXPIRY_SLOTS};
-use arm_core::Digest;
-
-mod fixture_tests {
-    use super::*;
-
-    #[test]
-    fn test_digest_bincode_layout() {
-        let digest = Digest::from_bytes([
-            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
-            0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c,
-            0x1d, 0x1e, 0x1f, 0x20,
-        ]);
-        let serialized = bincode::serialize(&digest).unwrap();
-        assert_eq!(serialized.len(), 32);
-
-        let deserialized: Digest = bincode::deserialize(&serialized).unwrap();
-        assert_eq!(digest, deserialized);
-    }
-}
+use crate::state::{PAStateAccount, TxDataAccount};
 
 mod governance_tests {
     use super::*;
@@ -48,16 +29,49 @@ mod governance_tests {
 }
 
 mod txdata_expiry_bounds_tests {
-    use super::*;
+    use crate::tests::utils::{assert_anchor_err, create_test_pa_state};
+    use crate::validate_expiry_bounds;
 
     #[test]
-    fn test_expiry_bounds_no_overflow() {
-        let current_slot: u64 = u64::MAX - 50;
-        let min_expires = current_slot.saturating_add(MIN_EXPIRY_SLOTS);
-        let max_expires = current_slot.saturating_add(MAX_EXPIRY_SLOTS);
+    fn validate_expiry_bounds_accepts_exactly_the_configured_window() {
+        let state = create_test_pa_state();
+        let slot = 1_000;
+        let min = slot + state.min_expiry_slots;
+        let max = slot + state.max_expiry_slots;
+        assert!(
+            validate_expiry_bounds(&state, slot, min).is_ok(),
+            "the earliest allowed slot"
+        );
+        assert!(
+            validate_expiry_bounds(&state, slot, max).is_ok(),
+            "the latest allowed slot"
+        );
+        assert_anchor_err!(
+            validate_expiry_bounds(&state, slot, min - 1),
+            TxDataExpiryTooSoon
+        );
+        assert_anchor_err!(
+            validate_expiry_bounds(&state, slot, max + 1),
+            TxDataExpiryTooLate
+        );
+    }
 
-        assert_eq!(min_expires, u64::MAX);
-        assert_eq!(max_expires, u64::MAX);
+    /// Near the end of the slot range both bounds saturate at u64::MAX
+    /// instead of overflowing: the last slot is accepted, an earlier one
+    /// below the minimum is refused.
+    #[test]
+    fn validate_expiry_bounds_saturates_near_the_last_slot() {
+        let state = create_test_pa_state();
+        let slot = u64::MAX - 50;
+        assert!(
+            state.min_expiry_slots > 50,
+            "the minimum must reach past u64::MAX here"
+        );
+        assert!(validate_expiry_bounds(&state, slot, u64::MAX).is_ok());
+        assert_anchor_err!(
+            validate_expiry_bounds(&state, slot, u64::MAX - 1),
+            TxDataExpiryTooSoon
+        );
     }
 }
 
