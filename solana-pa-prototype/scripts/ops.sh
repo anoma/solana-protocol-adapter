@@ -105,6 +105,10 @@ Commands:
                          E2E_RUNTIME=cluster, which runs only a consumer's
                          explicit settlement e2e tests (the forwarder's
                          wrap/transfer/unwrap)
+  fixture-gen-lint       fixture-gen's format check, and clippy, warnings
+                         denied
+  fixture-gen-test       fixture-gen's tests, in risc0's dev mode (guests
+                         execute, nothing is proven)
   validator              Start the local test validator (RISC0 verifier stack
                          and Program Metadata program copied from devnet,
                          marker fixtures preloaded)
@@ -203,6 +207,8 @@ declare -A COMMAND_FLAGS=(
   [harness-programs]="--check"
   [harness-lint]=""
   [harness-test]="--e2e"
+  [fixture-gen-lint]=""
+  [fixture-gen-test]=""
   [validator]=""
   [refresh-devnet-programs]="--url"
   [validator-deploy]="--mode"
@@ -848,6 +854,7 @@ HARNESS_PROGRAMS=(
 )
 HARNESS_DIR="${PROJECT_DIR}/../crates/integration-test"
 HARNESS_PROGRAMS_DIR="${HARNESS_DIR}/programs"
+FIXTURE_GEN_DIR="${PROJECT_DIR}/tools/fixture-gen"
 
 # Build the harness programs deterministically and write them to
 # HARNESS_PROGRAMS_DIR; with --check, fail instead when a committed binary is
@@ -1185,6 +1192,15 @@ case "$COMMAND" in
       # The e2e environment's unit tests (its config), which prove nothing.
       cargo test --manifest-path "${HARNESS_DIR}/Cargo.toml" --features e2e --lib envs::e2e::
     fi
+    ;;
+  fixture-gen-lint)
+    require_cmd cargo
+    cargo fmt --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml" --all -- --check
+    cargo clippy --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml" --all-targets -- -D warnings
+    ;;
+  fixture-gen-test)
+    require_cmd cargo
+    RISC0_DEV_MODE=1 cargo test --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml"
     ;;
   lock-check)
     require_cmd cargo

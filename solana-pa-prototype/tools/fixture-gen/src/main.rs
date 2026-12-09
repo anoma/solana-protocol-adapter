@@ -1661,8 +1661,17 @@ mod tests {
     use super::*;
     use arm::compliance::ComplianceInstance;
     use arm::resource::ComplianceResourceInstance;
-    // The tests that prove run `Prover::Local`, so they require
-    // `RISC0_DEV_MODE=1`.
+    use risc0_zkvm::ProverOpts;
+
+    /// The tests that prove run `Prover::Local`, which proves for real unless
+    /// the environment enables risc0's dev mode; real proving in parallel
+    /// tests exhausts the machine's memory.
+    fn require_dev_mode() {
+        assert!(
+            ProverOpts::default().dev_mode(),
+            "the proving tests need RISC0_DEV_MODE=1, or they prove for real; run them through ./scripts/ops.sh fixture-gen-test"
+        );
+    }
 
     fn init_test_kind_tree() {
         init_kind_tree_from_file(Path::new(KIND_TREE_PATH)).expect("load committed kind tree");
@@ -1888,6 +1897,7 @@ mod tests {
     /// unaggregated: one passthrough action over ephemeral resources, proven
     /// as the fixtures are.
     async fn build_valid_tx_with_delta_proof(fixture_name: &str) -> Transaction {
+        require_dev_mode();
         init_test_kind_tree();
         let (consumed, nf_key, _, created) =
             deterministic_ephemeral_resource(fixture_name, 0).unwrap();
