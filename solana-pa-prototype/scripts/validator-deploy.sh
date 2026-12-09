@@ -623,17 +623,23 @@ assert_release_idl_lacks_dev_only() {
   rm -f "$dev_idl"
 }
 
+# The subdirectory of tests/fixtures/ (and of tests/fixtures/previous/) that
+# holds test mode $1's files: mock/ for mock, the directory itself for real,
+# as tests/utils/fixtures.ts's MODE_DIR.
+test_mode_dir() {
+  if [[ "$1" == "mock" ]]; then
+    echo "mock/"
+  fi
+}
+
 # Validate the required fixture for the given test mode ($1, real|mock):
 # it must exist, contain the current BTF program ID, and carry the selector
 # its mode compiles in (use_test_mode_selector) — a mock fixture in the real
 # dir (or vice versa) would silently run the suite against the wrong verifier.
 check_required_fixture() {
   local mode="$1"
-  local subdir=""
-  if [[ "$mode" == "mock" ]]; then
-    subdir="mock/"
-  fi
-  local required_fixture="tests/fixtures/${subdir}batch_groth16.json"
+  local required_fixture
+  required_fixture="tests/fixtures/$(test_mode_dir "$mode")batch_groth16.json"
   if [[ ! -f "$required_fixture" ]] ||
     ! fixture_matches_program_id "$required_fixture" "$(get_program_id block_time_forwarder)" "$RISC_ZERO_VERIFIER_SELECTOR"; then
     echo "Required fixture is missing, stale, or carries the wrong selector"
@@ -682,10 +688,7 @@ workspace_program_args() {
   for name in "${PROGRAM_NAMES[@]}"; do
     so="target/deploy/${name}.so"
     if [[ "$name" == "$previous" ]]; then
-      so="tests/fixtures/previous/${name}.so"
-      if [[ "$PA_TEST_MODE" == "mock" ]]; then
-        so="tests/fixtures/previous/mock/${name}.so"
-      fi
+      so="tests/fixtures/previous/$(test_mode_dir "$PA_TEST_MODE")${name}.so"
     fi
     if [[ ! -f "$so" ]]; then
       echo "❌ ${so} is missing; build the programs first ('./scripts/anchor-test.sh build', or the default phase)." >&2

@@ -110,8 +110,8 @@ describe("protocol-adapter (upgraded in place from the deployed build)", () => {
       .accountsPartial({ paState, authority: wallet })
       .rpc();
     await pauseAdapter(previous as any, wallet).rpc();
-    stateBefore = await (previous.account as any).paStateAccount.fetch(paState);
     bytesBefore = (await provider.connection.getAccountInfo(paState))!.data;
+    stateBefore = previous.coder.accounts.decode("paStateAccount", bytesBefore);
     assert.equal(
       stateBefore.nextIndex.toNumber(),
       createdCommitmentsOf(previousFixture).length,
@@ -127,7 +127,7 @@ describe("protocol-adapter (upgraded in place from the deployed build)", () => {
   it("reads the state the previous build wrote, which the upgrade leaves as it was", async () => {
     const bytes = (await provider.connection.getAccountInfo(paState))!.data;
     assert.isTrue(bytes.equals(bytesBefore), "the upgrade leaves the state account's bytes as they were");
-    const state: any = await program.account.paStateAccount.fetch(paState);
+    const state = program.coder.accounts.decode("paStateAccount", bytes);
     assert.equal(JSON.stringify(state), JSON.stringify(stateBefore), "this build reads every field as written");
   });
 
