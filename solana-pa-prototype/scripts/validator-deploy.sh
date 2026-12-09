@@ -388,12 +388,14 @@ require_commands() {
   require_cmd curl
 }
 
-# yarn install, regenerating the lockfile if it is out of sync.
+# Install exactly the committed yarn.lock. The commands that sign against a
+# cluster run here, so a lockfile change is only ever deliberate: update-deps.
 ensure_node_modules() {
   if ! yarn install --frozen-lockfile; then
-    echo "    Lockfile out of sync, regenerating..."
-    rm -f yarn.lock package-lock.json
-    yarn install
+    echo "❌ yarn install --frozen-lockfile failed; yarn's error is above." >&2
+    echo "   yarn.lock is unchanged. If package.json changed, regenerate the" >&2
+    echo "   lockfile deliberately with ./scripts/dev.sh update-deps and commit it." >&2
+    return 1
   fi
 }
 

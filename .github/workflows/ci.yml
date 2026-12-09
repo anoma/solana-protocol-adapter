@@ -260,6 +260,10 @@ jobs:
         working-directory: ./solana-pa-prototype
         run: yarn run lint
 
+      - name: Check the tooling keeps the lockfiles
+        working-directory: ./solana-pa-prototype
+        run: ./scripts/lockfiles-test.sh
+
       # The adapter compiles in the verifier selector its proof mode verifies
       # with (scripts/validator-deploy.sh's use_test_mode_selector), so each
       # mode has its own build; in the second, cargo rebuilds only the adapter.
