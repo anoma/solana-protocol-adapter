@@ -58,11 +58,10 @@ sync_lockfiles() {
   done
 }
 
-# The commands handled here, and the ones that name a fixed ops.sh call, take
-# no arguments; the ones that pass their arguments to ops.sh are checked
-# there.
+# These commands handled here take no arguments; ops.sh checks the arguments
+# of its own.
 case "${1:-}" in
-  shell|fmt|clippy|lock-sync|ops-flags-test|lockfiles-test|update-deps|clean|coverage|test|anchor-build|release-build)
+  shell|clippy|lock-sync|ops-flags-test|lockfiles-test|update-deps|clean|coverage)
     if [[ $# -gt 1 ]]; then
       echo "❌ $1 takes no arguments (got: ${*:2})" >&2
       exit 1
@@ -79,28 +78,6 @@ case "${1:-}" in
 
     cd "$REPO_DIR"
     exec nix --extra-experimental-features 'nix-command flakes' develop
-    ;;
-
-  test)
-    run_in_project "./scripts/ops.sh unit-test"
-    ;;
-
-  anchor-build)
-    # Development compile check: dev-teardown enabled, no IDL generation.
-    # The production build is `release-build` below.
-    run_in_project "./scripts/ops.sh build-dev --no-idl"
-    ;;
-
-  release-build)
-    # Production build: no dev features; verifies each production IDL is the
-    # development IDL minus the declared dev-only instructions.
-    run_in_project "./scripts/ops.sh build-release"
-    ;;
-
-  anchor-test|deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|migrate-state|pause|unpause|status|balance|idl-publish|verify-build|upgrade-check|harness-programs|refresh-devnet-programs|idl-write|idl-check|validator|validator-deploy|lock-check|harness-lint|harness-test|fixture-gen-lint|fixture-gen-test)
-    # Same command in ops.sh, which takes and checks the arguments; see its
-    # usage for each one's flags and semantics.
-    run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
     ;;
 
   gen-fixtures)
@@ -134,10 +111,6 @@ case "${1:-}" in
 
   clean)
     run_in_project "rm -rf .validator-ledger .validator.log test-ledger"
-    ;;
-
-  fmt)
-    run_in_project "./scripts/ops.sh fmt"
     ;;
 
   clippy)
@@ -212,8 +185,6 @@ if src_tot > 0:
     print("{:<55} {:>5} {:>5} {:>6.1f}%".format("TOTAL (source)", src_cov, src_tot, src_cov/src_tot*100))
 
 print()
-print("Note: #[cfg(not(test))] code (cpi.rs, instruction handlers)")
-print("is excluded from the test binary and invisible to kcov.")
 print("Full HTML report: file://$KCOV_DIR/kcov-merged/index.html")
 PYEOF
     ;;
@@ -226,79 +197,29 @@ PYEOF
   "")
     echo "Usage: $0 <command>"
     echo ""
-    echo "Commands:"
+    echo "Commands handled here:"
     echo "  shell        Enter the Nix development shell"
-    echo "  test         Run Rust tests"
-    echo "  fmt          Check formatting: Rust (the programs) and TypeScript (prettier)"
-    echo "  clippy       Run clippy lints, fixture-gen-lint and harness-lint"
-    echo "  anchor-build Build Anchor programs (development build, dev-teardown enabled)"
-    echo "  release-build Build the production binaries (no dev features; verifies each"
-    echo "               IDL is the development IDL minus the declared dev-only instructions)"
-    echo "  anchor-test [--cluster <c>] [--mode <real|mock>] [spec file...]"
-    echo "               No cluster: full deterministic integration flow,"
-    echo "               every spec file on one validator; spec files"
-    echo "               (e.g. tests/settle.ts) restrict the run."
-    echo "               With a cluster (localnet: the validator already running):"
-    echo "               cluster-safe subset against the programs deployed there"
+    echo "  clippy       ops.sh's clippy, fixture-gen-lint and harness-lint"
     echo "  gen-fixtures <shape> [options] OUT"
     echo "               Generate one fixture (gen-fixtures --help lists the shapes)"
-    echo "  regen-fixtures <real|mock> [--out DIR] [--salt SALT] [--kind-tree PATH]"
-    echo "               Regenerate the complete fixture set for one proof mode"
-    echo "               (sequential; real mode is hours of CPU proving)"
-    echo "  fixture-gen-lint fixture-gen's format check and clippy"
-    echo "  fixture-gen-test fixture-gen's tests (mock proving: nothing is proven)"
-    echo "  harness-programs [--check]"
-    echo "               Write the integration-test harness's program binaries (the"
-    echo "               deterministic builds); --check fails when they are not"
-    echo "  idl-write    Write the PA's production IDL to idl/protocol_adapter.json and"
-    echo "               the test forwarder's to the harness's idls/test_forwarder.json"
-    echo "  idl-check    Fail when a committed IDL is not a fresh production build's"
-    echo "  harness-lint The integration-test harness's format check and clippy"
-    echo "  harness-test [--e2e]"
-    echo "               The integration-test harness's tests; with --e2e, its e2e cases"
-    echo "               with real proofs, on surfpool (E2E_RUNTIME=devnet: on a fork of"
-    echo "               devnet, DEVNET_RPC_URL), proven by the queue (QUEUE_BASE_URL,"
-    echo "               QUEUE_AUTH_TOKEN) or locally (E2E_PROVER=local). The suite refuses"
-    echo "               E2E_RUNTIME=cluster, which runs only a consumer's explicit"
-    echo "               settlement e2e tests (the forwarder's wrap/transfer/unwrap)"
-    echo "  validator    Start a local Solana validator (devnet programs only)"
-    echo "  validator-deploy [--mode <real|mock>]"
-    echo "               Build, start a validator with every program loaded"
-    echo "               at genesis (the PA with that mode's verifier selector),"
-    echo "               and keep it running"
-    echo "  refresh-devnet-programs --url <rpc>"
-    echo "               Replace the committed copy of the devnet programs"
-    echo "               (devnet-programs/) with devnet's current state"
+    echo "  regen-fixtures <real|mock> [--out DIR] [--salt SALT] [--kind-tree PATH] [--only FILE]"
+    echo "               Regenerate the complete fixture set for one proof mode, or one"
+    echo "               fixture of it (sequential)"
     echo "  ops-flags-test Check that ops.sh takes exactly each command's flags"
     echo "  lockfiles-test Check that the tooling never rewrites yarn.lock or Cargo.lock"
     echo "  update-deps  Regenerate yarn.lock"
     echo "  coverage     Run unit tests with kcov and report line coverage"
     echo "  clean        Remove local validator/test artifacts"
-    echo "  lock-check   Verify each Cargo.lock is its manifests' resolution and they agree on shared deps"
     echo "  lock-sync    Re-lock every Cargo.lock to its manifests' pins"
     echo "  run <cmd>    Run an arbitrary command in the Nix dev shell"
     echo ""
-    echo "Cluster operations (take --cluster <localnet|devnet|mainnet>, optional for"
-    echo "verify-build; program addresses come from env/<cluster>.env; see"
-    echo "./scripts/ops.sh for all flags, wallet defaults, and required env):"
-    echo "  deploy [${DEPLOY_TARGETS}|all]    First-time deploy (deterministic build; --dev-teardown opts in)"
-    echo "  upgrade [${DEPLOY_TARGETS}|all]   Deterministic build + deploy over existing programs"
-    echo "  init                   Initialize PA state (idempotent; needs PA_OWNER)"
-    echo "  set-kind-tree-root     Replace the PA's kind tree root (PA_KIND_TREE_ROOT)"
-    echo "  deny-logic-refs        Add logic refs to the consumed or created denylist (PA_DENIED_LOGIC_REFS)"
-    echo "  idl-publish            Publish the production IDL on chain"
-    echo "  verify-build           Deterministic solana-verify build of the PA; with"
-    echo "                         --cluster, compares against the deployed program"
-    echo "  upgrade-check          On a fresh local validator, initialize and upgrade the"
-    echo "                         PA; require the result to be the deterministic build"
-    echo "  pause / unpause        Pause or resume settlement (owner-only)"
-    echo "  status                 Show deployment status + wallet balance"
-    echo "  balance                Show wallet address and balance"
-    exit 1
+    echo "Every other command is ops.sh's, run in the Nix dev shell:"
+    echo ""
+    exec "${SCRIPT_DIR}/ops.sh"
     ;;
 
   *)
-    echo "Unknown command: $1"
-    exit 1
+    # Every other command is ops.sh's, which takes and checks its arguments.
+    run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
     ;;
 esac

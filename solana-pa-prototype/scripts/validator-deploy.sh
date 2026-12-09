@@ -722,14 +722,16 @@ start_validator() {
     clone_args+=(--account "$addr" "$file")
   done
 
-  # A process left on the RPC port (e.g. by an interrupted run) would make
-  # the new validator fail to bind. lsof exits 1 when nothing listens.
-  local existing_pids
-  if existing_pids="$(lsof -ti :8899)"; then
-    echo "Killing existing process on port 8899 (pid(s) ${existing_pids//$'\n'/ })"
-    # shellcheck disable=SC2086
-    kill -9 $existing_pids
-    sleep 1
+  # A process on the RPC port would make the new validator fail to bind. It
+  # is not this run's to stop: a validator another run is using, or one an
+  # interrupted run left, which its owner stops. lsof exits 1 when nothing
+  # listens.
+  local holders
+  if holders="$(lsof -ti :8899)"; then
+    echo "❌ Port 8899 is in use:" >&2
+    ps -o pid=,args= -p "${holders//$'\n'/,}" >&2
+    echo "   Stop that process (kill <pid>), then run this again." >&2
+    return 1
   fi
 
   mkdir -p "$VALIDATOR_LEDGER"
