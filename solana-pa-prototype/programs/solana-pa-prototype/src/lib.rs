@@ -367,7 +367,7 @@ pub mod protocol_adapter {
             PAError::InvalidExpiryConfig
         );
         require!(
-            new_max_expiry_slots <= SEVEN_DAYS_SLOTS,
+            new_max_expiry_slots <= MAX_ALLOWED_EXPIRY,
             PAError::InvalidExpiryConfig
         );
 

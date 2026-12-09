@@ -36,7 +36,7 @@ export const PREVIOUS_SCHEMA_VERSION = idlNumber(paIdl, "PREVIOUS_SCHEMA_VERSION
 export const UPGRADE_AUTHORITY_SEED = idlBytes(paIdl, "UPGRADE_AUTHORITY_SEED");
 export const EMPTY_KIND_TREE_ROOT = idlBytes(paIdl, "EMPTY_KIND_TREE_ROOT");
 export const MIN_ALLOWED_EXPIRY = idlNumber(paIdl, "MIN_ALLOWED_EXPIRY");
-export const SEVEN_DAYS_SLOTS = idlNumber(paIdl, "SEVEN_DAYS_SLOTS");
+export const MAX_ALLOWED_EXPIRY = idlNumber(paIdl, "MAX_ALLOWED_EXPIRY");
 
 // Block-time forwarder
 export const RESULT_LT = idlNumber(blockTimeForwarderIdl, "RESULT_LT");
