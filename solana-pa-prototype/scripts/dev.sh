@@ -62,7 +62,7 @@ sync_lockfiles() {
 # no arguments; the ones that pass their arguments to ops.sh are checked
 # there.
 case "${1:-}" in
-  shell|fmt|clippy|lock-sync|fixture-test|ops-flags-test|node-modules-test|update-deps|clean|coverage|test|anchor-build|release-build)
+  shell|fmt|clippy|lock-sync|fixture-test|ops-flags-test|lockfiles-test|update-deps|clean|coverage|test|anchor-build|release-build)
     if [[ $# -gt 1 ]]; then
       echo "❌ $1 takes no arguments (got: ${*:2})" >&2
       exit 1
@@ -130,10 +130,9 @@ case "${1:-}" in
     run_in_project "./scripts/ops-flags-test.sh"
     ;;
 
-  node-modules-test)
-    # The node modules install refuses a stale yarn.lock and leaves it as is
-    # (no network).
-    run_in_project "./scripts/node-modules-test.sh"
+  lockfiles-test)
+    # The tooling refuses a stale yarn.lock or Cargo.lock and leaves it as is.
+    run_in_project "./scripts/lockfiles-test.sh"
     ;;
 
   update-deps)
@@ -277,8 +276,7 @@ PYEOF
     echo "               Replace the committed copy of the devnet programs"
     echo "               (devnet-programs/) with devnet's current state"
     echo "  ops-flags-test Check that ops.sh takes exactly each command's flags"
-    echo "  node-modules-test"
-    echo "               Check that the node modules install never rewrites yarn.lock"
+    echo "  lockfiles-test Check that the tooling never rewrites yarn.lock or Cargo.lock"
     echo "  update-deps  Regenerate yarn.lock"
     echo "  coverage     Run unit tests with kcov and report line coverage"
     echo "  clean        Remove local validator/test artifacts"

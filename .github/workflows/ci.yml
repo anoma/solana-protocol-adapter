@@ -260,9 +260,9 @@ jobs:
         working-directory: ./solana-pa-prototype
         run: yarn run lint
 
-      - name: Check the node modules install keeps yarn.lock
+      - name: Check the tooling keeps the lockfiles
         working-directory: ./solana-pa-prototype
-        run: ./scripts/node-modules-test.sh
+        run: ./scripts/lockfiles-test.sh
 
       # The adapter compiles in the verifier selector its proof mode verifies
       # with (scripts/validator-deploy.sh's use_test_mode_selector), so each

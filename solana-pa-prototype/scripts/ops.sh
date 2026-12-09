@@ -820,6 +820,9 @@ deterministic_build() {
     echo "   cargo install solana-verify --version ${SOLANA_VERIFY_VERSION} --locked" >&2
     exit 1
   fi
+  # The container's cargo re-resolves a Cargo.lock its manifests disagree
+  # with, which would build, and ship, an unreviewed dependency graph.
+  ensure_lockfile_sync
   for name in "${PROGRAM_NAMES[@]}"; do
     env_config+=(--config "env.$(program_id_var "$name")=\"$(get_program_id "$name")\"")
   done
