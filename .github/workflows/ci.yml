@@ -48,18 +48,6 @@ jobs:
         working-directory: ./solana-pa-prototype
         run: ./scripts/ops-flags-test.sh
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-
-      - name: Install Yarn
-        run: npm install -g yarn
-
-      - name: Check the node modules install keeps yarn.lock
-        working-directory: ./solana-pa-prototype
-        run: ./scripts/node-modules-test.sh
-
   # Clippy linting
   clippy:
     name: Clippy
@@ -271,6 +259,10 @@ jobs:
       - name: Check TypeScript formatting
         working-directory: ./solana-pa-prototype
         run: yarn run lint
+
+      - name: Check the node modules install keeps yarn.lock
+        working-directory: ./solana-pa-prototype
+        run: ./scripts/node-modules-test.sh
 
       # The adapter compiles in the verifier selector its proof mode verifies
       # with (scripts/validator-deploy.sh's use_test_mode_selector), so each

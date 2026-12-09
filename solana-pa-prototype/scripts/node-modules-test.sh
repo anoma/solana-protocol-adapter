@@ -21,7 +21,9 @@ mkdir "${scratch}/unlocked"
 echo '{"name": "unlocked", "version": "1.0.0"}' >"${scratch}/unlocked/package.json"
 jq '.dependencies.unlocked = "file:./unlocked"' "${PROJECT_DIR}/package.json" >"${scratch}/package.json"
 
-# A closed port as yarn's proxy and an empty cache: nothing is fetched.
+# The frozen install fails before fetching anything. A closed port as yarn's
+# proxy and an empty cache keep a regressed install, one that re-resolves the
+# lockfile, from downloading the whole tree before the checks below fail it.
 if out="$(cd "$scratch" &&
   YARN_CACHE_FOLDER="${scratch}/cache" \
     YARN_PROXY=http://127.0.0.1:1 YARN_HTTPS_PROXY=http://127.0.0.1:1 \
