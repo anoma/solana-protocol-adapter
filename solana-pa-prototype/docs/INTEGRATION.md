@@ -49,9 +49,9 @@ The call is bincode-serialized, zero-padded to a 4-byte boundary (the instance's
 The chunked path's buffer account, created per upload. Facts an integrator must know (source: the `txdata_*` handlers in `lib.rs` and the account constraints below them):
 
 - **Identity:** PDA of `["tx_data", authority, upload_id as u64 LE]`. The `upload_id` is chosen by the uploader; one authority can run parallel uploads under distinct IDs.
-- **Roles:** the account records an `authority` and a `refund` address, both set to the creating signer. Only the authority can write chunks, extend the deadline, settle from the account, or close it early. Rent always returns to `refund`.
+- **Roles:** the account records its `authority`, the creating signer, who pays its rent. Only the authority can write chunks, extend the deadline, settle from the account, or close it early. Rent always returns to the authority.
 - **Expiry:** `txdata_init` takes an `expires_slot`, which must land between `min_expiry_slots` and `max_expiry_slots` from the current slot. These bounds live on the PA state account and are operator-tunable within the program's hard envelope (`MIN_ALLOWED_EXPIRY` to `SEVEN_DAYS_SLOTS`, `state.rs`); read them from chain rather than assuming the defaults. Writes and settlement are rejected after expiry. `txdata_extend` can push the deadline out (strictly increasing, same bounds).
-- **Garbage collection is permissionless:** after expiry, anyone may call `txdata_close_expired`; the rent still goes to the stored `refund` address. Uploads that are abandoned do not leak rent forever.
+- **Garbage collection is permissionless:** after expiry, anyone may call `txdata_close_expired`; the rent still goes to the stored `authority`. Uploads that are abandoned do not leak rent forever.
 - **Capacity is fixed at init.** The account is allocated at that size up front. Settlement deserializes only the bytes actually written (`payload[..written_len]`), so capacity must be at least the serialized transaction length; the tests size it exactly.
 
 ## Events

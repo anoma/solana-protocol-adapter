@@ -191,9 +191,8 @@ pub const PROGRAM_DATA: Pubkey = crate::upgrade::program_data_address(&crate::ID
 #[derive(InitSpace)]
 pub struct TxDataAccount {
     pub bump: u8,
+    /// The uploader, who paid the rent and receives it on close.
     pub authority: Pubkey,
-    /// Account to receive rent refund on close.
-    pub refund: Pubkey,
     pub written_len: u32,
     pub expires_slot: u64,
     /// Sized per upload by `space`; `INIT_SPACE` counts it empty.

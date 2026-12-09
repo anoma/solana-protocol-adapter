@@ -255,7 +255,6 @@ pub mod protocol_adapter {
         let txdata = &mut ctx.accounts.tx_data;
         txdata.bump = ctx.bumps.tx_data;
         txdata.authority = ctx.accounts.authority.key();
-        txdata.refund = ctx.accounts.authority.key();
         txdata.written_len = 0;
         txdata.expires_slot = expires_slot;
         txdata.payload = vec![0u8; capacity as usize];
@@ -327,12 +326,8 @@ pub mod protocol_adapter {
         Ok(())
     }
 
-    /// Close an expired TxData account. Anyone can call; rent goes to `refund`.
-    pub fn txdata_close_expired(
-        ctx: Context<TxDataCloseExpired>,
-        upload_id: u64,
-        authority: Pubkey,
-    ) -> Result<()> {
+    /// Close an expired TxData account. Anyone can call; rent goes to its authority.
+    pub fn txdata_close_expired(ctx: Context<TxDataCloseExpired>, upload_id: u64) -> Result<()> {
         let clock = Clock::get()?;
         let txdata = &ctx.accounts.tx_data;
 
@@ -345,7 +340,7 @@ pub mod protocol_adapter {
             clock.slot
         );
         // `{}` on a Pubkey links base58 encoding into the program (about 11 KiB); the log syscall does not.
-        authority.log();
+        ctx.accounts.authority.key().log();
         Ok(())
     }
 
@@ -1181,15 +1176,12 @@ pub struct TxDataClose<'info> {
         seeds = [TX_DATA_SEED, authority.key().as_ref(), &upload_id.to_le_bytes()],
         bump = tx_data.bump,
         has_one = authority @ PAError::Unauthorized,
-        close = refund
+        close = authority
     )]
     pub tx_data: Account<'info, TxDataAccount>,
 
+    #[account(mut)]
     pub authority: Signer<'info>,
-
-    /// CHECK: Receives the rent refund. Must match tx_data.refund.
-    #[account(mut, address = tx_data.refund)]
-    pub refund: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -1216,22 +1208,23 @@ pub struct TxDataExtend<'info> {
 }
 
 #[derive(Accounts)]
-#[instruction(upload_id: u64, authority: Pubkey)]
+#[instruction(upload_id: u64)]
 pub struct TxDataCloseExpired<'info> {
     #[account(
         mut,
-        seeds = [TX_DATA_SEED, authority.as_ref(), &upload_id.to_le_bytes()],
+        seeds = [TX_DATA_SEED, authority.key().as_ref(), &upload_id.to_le_bytes()],
         bump = tx_data.bump,
-        close = refund
+        has_one = authority @ PAError::Unauthorized,
+        close = authority
     )]
     pub tx_data: Account<'info, TxDataAccount>,
 
     /// Anyone can call, pays tx fee.
     pub payer: Signer<'info>,
 
-    /// CHECK: Receives the rent refund. Must match tx_data.refund.
-    #[account(mut, address = tx_data.refund)]
-    pub refund: UncheckedAccount<'info>,
+    /// CHECK: The uploader, who receives the rent; the seeds and `has_one` bind it to tx_data.
+    #[account(mut)]
+    pub authority: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]

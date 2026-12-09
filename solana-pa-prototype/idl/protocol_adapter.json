@@ -888,14 +888,11 @@
         },
         {
           "name": "authority",
+          "writable": true,
           "signer": true,
           "relations": [
             "tx_data"
           ]
-        },
-        {
-          "name": "refund",
-          "writable": true
         }
       ],
       "args": [
@@ -908,7 +905,7 @@
     {
       "name": "txdata_close_expired",
       "docs": [
-        "Close an expired TxData account. Anyone can call; rent goes to `refund`."
+        "Close an expired TxData account. Anyone can call; rent goes to its authority."
       ],
       "discriminator": [
         238,
@@ -939,7 +936,7 @@
                 ]
               },
               {
-                "kind": "arg",
+                "kind": "account",
                 "path": "authority"
               },
               {
@@ -957,18 +954,17 @@
           "signer": true
         },
         {
-          "name": "refund",
-          "writable": true
+          "name": "authority",
+          "writable": true,
+          "relations": [
+            "tx_data"
+          ]
         }
       ],
       "args": [
         {
           "name": "upload_id",
           "type": "u64"
-        },
-        {
-          "name": "authority",
-          "type": "pubkey"
         }
       ]
     },
@@ -2709,12 +2705,8 @@
           },
           {
             "name": "authority",
-            "type": "pubkey"
-          },
-          {
-            "name": "refund",
             "docs": [
-              "Account to receive rent refund on close."
+              "The uploader, who paid the rent and receives it on close."
             ],
             "type": "pubkey"
           },
