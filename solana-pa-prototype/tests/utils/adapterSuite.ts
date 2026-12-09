@@ -39,7 +39,7 @@ import {
   MOCK_SELECTOR,
   VERIFIER_ROUTER_ID,
 } from "../../client/verifier";
-import { EMPTY_TREE_ROOT_INITIAL } from "./constants";
+import { PADDING_LEAF_BYTES } from "../../client/constants";
 import { createdCommitmentsOf, type Fixture, loadFixture, parseSelectorFromFixture, requireFixture } from "./fixtures";
 import {
   confirmedTransaction,
@@ -125,7 +125,7 @@ export function deriveRootPda(root: Buffer): PublicKey {
 // accepts it directly, without a marker — so this PDA never exists on-chain. It's used purely as a syntactically
 // valid placeholder address; its value is irrelevant for those tests since
 // the instruction fails earlier.
-export const DUMMY_ROOT_MARKER = deriveRootPda(EMPTY_TREE_ROOT_INITIAL);
+export const DUMMY_ROOT_MARKER = deriveRootPda(PADDING_LEAF_BYTES);
 
 export function predictRootMarkerPda(createdCommitments: Buffer[]): Promise<PublicKey | null> {
   return predictRootMarkerPdaOf(program, paState, createdCommitments);

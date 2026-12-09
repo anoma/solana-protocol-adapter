@@ -8,7 +8,7 @@
  */
 import { PublicKey } from "@solana/web3.js";
 import { assert } from "chai";
-import { EMPTY_TREE_ROOT_INITIAL } from "../utils/constants";
+import { PADDING_LEAF_BYTES } from "../../client/constants";
 import { createdCommitmentsOf as commitmentsOf, requireFixture } from "../utils/fixtures";
 import { assertFails } from "../utils/helpers";
 import { predictRootAfterAppend } from "../utils/merkle";
@@ -83,7 +83,7 @@ describe("protocol-adapter (STATE-03 part 2: settle against a retained historica
     // retention.
     assert.notEqual(
       rootB64,
-      EMPTY_TREE_ROOT_INITIAL.toString("base64"),
+      PADDING_LEAF_BYTES.toString("base64"),
       "consumer's historical root must not be PADDING_LEAF -- otherwise is_root_valid " +
         "admits it unconditionally and this test would not exercise the marker path",
     );

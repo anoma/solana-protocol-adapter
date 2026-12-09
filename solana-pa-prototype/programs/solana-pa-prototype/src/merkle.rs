@@ -19,10 +19,12 @@ pub const INITIAL_TREE_DEPTH: usize = 0;
 pub const MAX_TREE_DEPTH: usize = 33;
 
 /// The most leaves the commitment tree holds, 2^32 = 4,294,967,296.
-pub const MAX_LEAF_COUNT: u64 = 1 << (MAX_TREE_DEPTH - 1);
+#[constant]
+pub const MAX_LEAF_COUNT: u64 = 1u64 << (MAX_TREE_DEPTH - 1);
 
 /// arm-risc0's `PADDING_LEAF`, `sha256("EMPTY")`: the root of a Merkle tree
 /// without entries.
+#[constant]
 pub const PADDING_LEAF_BYTES: [u8; 32] =
     sha2_const_stable::Sha256::new().update(b"EMPTY").finalize();
 

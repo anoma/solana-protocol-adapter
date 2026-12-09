@@ -8,12 +8,11 @@
  */
 import { PublicKey } from "@solana/web3.js";
 import { assert } from "chai";
-import { EMPTY_KIND_TREE_ROOT, SCHEMA_VERSION } from "../../client/constants";
+import { EMPTY_KIND_TREE_ROOT, PADDING_LEAF_BYTES, SCHEMA_VERSION } from "../../client/constants";
 import { initializeAdapter } from "../../client/instructions";
 import { deriveUpgradeAuthorityPda } from "../../client/pda";
 import { upgradeAuthority } from "../../client/upgrade";
 import { PAUSED_MOCK_SELECTOR, VERIFIER_ROUTER_ID, getVerifierEntryPda } from "../../client/verifier";
-import { EMPTY_TREE_ROOT_INITIAL } from "../utils/constants";
 import { assertFails } from "../utils/helpers";
 import {
   PROOF_SELECTOR,
@@ -98,7 +97,7 @@ describe("protocol-adapter (initialize)", () => {
     assert.equal(state.nextIndex.toNumber(), 0, "the tree starts empty");
     assert.equal(state.currentDepth, 0, "the tree starts at depth 0, as pa-evm's");
     assert.deepEqual(state.frontier, [], "the empty tree has no left siblings");
-    assert.deepEqual(Buffer.from(state.root as number[]), EMPTY_TREE_ROOT_INITIAL, "the root is the empty tree's");
+    assert.deepEqual(Buffer.from(state.root as number[]), PADDING_LEAF_BYTES, "the root is the empty tree's");
     // pa-evm's initializer sets the owner (OwnershipTransferred from the zero
     // address), adds the empty tree's root (CommitmentTreeRootAdded) and
     // installs the empty kind tree (KindTreeRootUpdated), in that
@@ -112,7 +111,7 @@ describe("protocol-adapter (initialize)", () => {
     );
     assert.equal(events[0].data.previousOwner.toBase58(), PublicKey.default.toBase58(), "from no owner");
     assert.equal(events[0].data.newOwner.toBase58(), provider.wallet.publicKey.toBase58(), "to the initial owner");
-    assert.deepEqual(Buffer.from(events[1].data.root), EMPTY_TREE_ROOT_INITIAL, "the empty tree's root");
+    assert.deepEqual(Buffer.from(events[1].data.root), PADDING_LEAF_BYTES, "the empty tree's root");
     assert.deepEqual(Buffer.from(events[2].data.kindTreeRoot), EMPTY_KIND_TREE_ROOT);
     assert.equal(events[3].data.version.toNumber(), SCHEMA_VERSION, "the state's schema version");
   });
