@@ -531,8 +531,7 @@ build_dev_idls() {
 }
 
 # The production IDLs and TypeScript types alone, without the SBF compile:
-# what the operator scripts compile against. target/deploy keeps the artifact
-# already there, such as the deterministic build a deploy or upgrade ships.
+# what the operator scripts compile against. Leaves target/deploy untouched.
 build_release_idls() {
   local name
   load_workspace_programs
@@ -562,9 +561,7 @@ build_programs_release() {
       echo "❌ release build: anchor build did not produce an IDL at ${idl_path}" >&2
       exit 1
     fi
-    if [[ "${PROGRAM_DEV_FEATURES[$name]}" != "-" ]]; then
-      assert_release_idl_lacks_dev_only "$name"
-    fi
+    assert_release_idl_lacks_dev_only "$name"
   done
 }
 
@@ -574,10 +571,12 @@ build_programs_release() {
 # dev-only instruction reaches the production build, and when the development
 # build gains or loses anything the declaration does not account for. The
 # development IDL comes from the IDL half of the development build (same
-# features), without the SBF compile.
+# features), without the SBF compile. A program without dev features has
+# nothing to check.
 assert_release_idl_lacks_dev_only() {
   local name="$1"
   local dev_idl
+  [[ "${PROGRAM_DEV_FEATURES[$name]}" != "-" ]] || return 0
   require_cmd anchor
   dev_idl="$(mktemp --suffix .json)"
   dev_cargo_args "$name"

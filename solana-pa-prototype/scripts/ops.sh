@@ -466,16 +466,11 @@ build_for_deploy() {
     return 0
   fi
 
-  local t name
-  for t in $(resolve_targets "$TARGET"); do
-    deterministic_build "${PROGRAM_BY_TARGET[$t]}"
-  done
+  local t
   build_release_idls
   for t in $(resolve_targets "$TARGET"); do
-    name="${PROGRAM_BY_TARGET[$t]}"
-    if [[ "${PROGRAM_DEV_FEATURES[$name]}" != "-" ]]; then
-      assert_release_idl_lacks_dev_only "$name"
-    fi
+    deterministic_build "${PROGRAM_BY_TARGET[$t]}"
+    assert_release_idl_lacks_dev_only "${PROGRAM_BY_TARGET[$t]}"
   done
 }
 
@@ -892,14 +887,15 @@ cmd_idl_publish() {
     require_deployed "$(get_program_id "${PROGRAM_BY_TARGET[$t]}")" "$t" "deploy ${t}"
   done
 
-  build_programs_release
+  build_release_idls
 
   for t in $targets; do
+    assert_release_idl_lacks_dev_only "${PROGRAM_BY_TARGET[$t]}"
     publish_idl "${PROGRAM_BY_TARGET[$t]}"
   done
 }
 
-# Publish <name>'s production IDL, built by build_programs_release, as the
+# Publish <name>'s production IDL, built by build_release_idls, as the
 # program's canonical Program Metadata IDL account, and check the cluster
 # serves exactly that file.
 publish_idl() {
@@ -1127,8 +1123,8 @@ case "$COMMAND" in
   test)
     # --prebuilt: run the cluster-safe subset against already-deployed
     # programs on the given cluster (including a validator already running
-    # on localnet) — the validation path for verify-build artifacts, which
-    # the full flow would rebuild and clobber.
+    # on localnet), such as the build `deploy --cluster localnet` shipped,
+    # which the full flow would replace with its own.
     if [[ "$PREBUILT" != "true" && ( -z "$CLUSTER" || "$CLUSTER" == "localnet" ) ]]; then
       # Full deterministic local flow: build, then the spec files
       # (all, or the ones given) on one validator with the programs loaded at
