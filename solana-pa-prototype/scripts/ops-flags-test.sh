@@ -35,11 +35,11 @@ expect "deploy takes no --mode" deploy --mode mock --cluster localnet
 expect "deploy takes no --e2e" deploy --e2e --cluster localnet
 expect "anchor-test takes no --dev-teardown" anchor-test --dev-teardown
 expect "status takes no --check" status --check --cluster localnet
-expect "build-release takes no --no-idl" build-release --no-idl
+expect "release-build takes no --check" release-build --check
 expect "lock-check takes no --cluster" lock-check --cluster devnet
 expect "harness-programs takes no --cluster" harness-programs --check --cluster localnet
 expect "upgrade-check takes no --url" upgrade-check --url http://127.0.0.1:1
-expect "unit-test takes no --wallet" unit-test --wallet w.json
+expect "test takes no --wallet" test --wallet w.json
 expect "init takes no target (got 'pa')" init pa --cluster localnet
 expect "Unknown flag: --prebuilt" anchor-test --prebuilt --cluster localnet
 expect "anchor-test takes --wallet and --url only with --cluster" anchor-test --wallet w.json
@@ -66,7 +66,7 @@ expect "$NO_CLUSTER" anchor-test tests/settle.ts --mode real --cluster nowhere -
 PA_TEST_MODE=bogus expect "$NO_CLUSTER" status --cluster nowhere
 # The commands without a cluster or a target: each flag passes the flag check,
 # and the stray target after it is refused.
-expect "build-dev takes no target (got 'stray')" build-dev --no-idl stray
+expect "anchor-build takes no target (got 'stray')" anchor-build stray
 expect "harness-programs takes no target (got 'stray')" harness-programs --check stray
 expect "harness-test takes no target (got 'stray')" harness-test --e2e stray
 expect "upgrade-check takes no target (got 'stray')" upgrade-check --wallet w.json stray

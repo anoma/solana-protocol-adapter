@@ -96,7 +96,7 @@ jobs:
 
       - name: Run tests
         working-directory: ./solana-pa-prototype
-        run: ./scripts/ops.sh unit-test
+        run: ./scripts/ops.sh test
 
   # The workspaces of their own besides the programs: the integration-test
   # harness (crates/integration-test; its local tests on surfpool, its e2e

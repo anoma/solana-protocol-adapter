@@ -115,7 +115,7 @@ nix --extra-experimental-features 'nix-command flakes' flake update
 Inside the shell, from `solana-pa-prototype/`:
 ```bash
 # Build programs (SBPF v3 with the flake's platform-tools; see scripts/validator-deploy.sh)
-./scripts/ops.sh build-dev
+./scripts/ops.sh anchor-build
 
 # Run one spec file on a fresh validator (it initializes what it needs)
 ./scripts/ops.sh anchor-test tests/settle.ts

@@ -65,8 +65,9 @@ Commands:
                          upgrade authority that is not the program's PDA).
                          Spec files (paths under tests/) restrict the run to
                          them.
-  build-dev [--no-idl]   Build all programs (dev-teardown enabled), no deploy
-  build-release          Build the production binaries, no deploy (verifies
+  anchor-build           Build all programs (dev-teardown enabled, no IDL),
+                         no deploy: a compile check
+  release-build          Build the production binaries, no deploy (verifies
                          each production IDL is its development IDL minus
                          the declared dev-only instructions)
   idl-write              Write the committed IDLs: the PA's production IDL to
@@ -79,7 +80,7 @@ Commands:
                          for the TypeScript (installs the locked packages)
   clippy                 Lint every program, and each one with dev features
                          again with them enabled
-  unit-test              The Rust unit tests (cargo test --workspace) at the
+  test                   The Rust unit tests (cargo test --workspace) at the
                          local addresses, then the adapter's event signature
                          and IDL seed tests, which need its idl-build feature
   verify-build [--cluster <c>]
@@ -144,7 +145,6 @@ any other.
                    default: pass --url or set DEVNET_RPC_URL / MAINNET_RPC_URL
                    (the operator's RPC provider, never the public endpoint).
                    With --cluster, and for refresh-devnet-programs.
-  --no-idl         build-dev: skip IDL generation (faster compile check)
   --dev-teardown   deploy/upgrade: build with the dev-teardown feature
                    (close_markers_batch enabled). Localnet only.
   --mode <m>       anchor-test: real runs the suite against Groth16 fixtures and
@@ -173,7 +173,6 @@ TARGET=""
 CLUSTER=""
 WALLET_OVERRIDE=""
 RPC_OVERRIDE=""
-NO_IDL=false
 DEV_TEARDOWN=false
 CHECK=false
 E2E=false
@@ -199,13 +198,13 @@ declare -A COMMAND_FLAGS=(
   [balance]="$CLUSTER_FLAGS"
   [anchor-test]="${CLUSTER_FLAGS} --mode"
   [verify-build]="$CLUSTER_FLAGS"
-  [build-dev]="--no-idl"
-  [build-release]=""
+  [anchor-build]=""
+  [release-build]=""
   [idl-write]=""
   [idl-check]=""
   [fmt]=""
   [clippy]=""
-  [unit-test]=""
+  [test]=""
   [upgrade-check]="--wallet"
   [harness-programs]="--check"
   [harness-lint]=""
@@ -240,10 +239,6 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "❌ --url requires a value" >&2; exit 1; }
       RPC_OVERRIDE="$2"
       shift 2
-      ;;
-    --no-idl)
-      NO_IDL=true
-      shift
       ;;
     --dev-teardown)
       DEV_TEARDOWN=true
@@ -1125,15 +1120,11 @@ cd "$PROJECT_DIR"
 load_program_ids "${CLUSTER:-localnet}"
 
 case "$COMMAND" in
-  build-dev)
+  anchor-build)
     require_cmd anchor
-    if [[ "$NO_IDL" == "true" ]]; then
-      build_programs_dev noidl
-    else
-      build_programs_dev
-    fi
+    build_programs_dev noidl
     ;;
-  build-release)
+  release-build)
     require_cmd anchor
     require_cmd node
     build_programs_release
@@ -1157,7 +1148,7 @@ case "$COMMAND" in
     require_cmd node
     cmd_clippy
     ;;
-  unit-test)
+  test)
     require_cmd cargo
     cargo test --workspace
     cargo test -p protocol-adapter --features idl-build --test event_signature
