@@ -1,10 +1,7 @@
 //! External call encoding, decoding, and CPI execution.
 
-// CPI module excluded from test builds — Solana invoke syscalls are unavailable.
-#[cfg(not(test))]
 mod cpi;
 
-#[cfg(not(test))]
 pub use cpi::ForwarderSegments;
 
 use crate::error::PAError;
