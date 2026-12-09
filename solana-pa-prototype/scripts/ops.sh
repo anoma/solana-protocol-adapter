@@ -376,7 +376,25 @@ get_wallet_pubkey() {
 
 get_balance() {
   # Returns numeric SOL balance (e.g. "3.5")
-  solana balance --keypair "$WALLET" --url "$RPC_URL" | awk '{print $1}'
+  solana balance --keypair "$WALLET" --url "$RPC_URL" --output json | jq -r '.lamports / 1e9'
+}
+
+# The account at <address> as the RPC's getAccountInfo gives it (JSON), or
+# "null" when no account exists there; a failed request exits. Callers test
+# its status explicitly: it runs in conditions, where set -e does not apply.
+account_info() {
+  local address="$1" request response
+  request="$(jq -cn --arg address "$address" \
+    '{jsonrpc: "2.0", id: 1, method: "getAccountInfo", params: [$address, {encoding: "base64", commitment: "confirmed"}]}')"
+  if ! response="$(curl -fsS "$RPC_URL" -H 'Content-Type: application/json' -d "$request")"; then
+    echo "❌ getAccountInfo ${address} failed" >&2
+    exit 1
+  fi
+  if ! jq -e 'has("result")' <<<"$response" >/dev/null; then
+    echo "❌ getAccountInfo ${address} failed: ${response}" >&2
+    exit 1
+  fi
+  jq -c '.result.value' <<<"$response"
 }
 
 ensure_balance() {
@@ -396,16 +414,17 @@ ensure_balance() {
 }
 
 # True when <program_id> is a program on the cluster, false when no account
-# exists there; any other failure (an unreachable RPC) exits.
+# exists there; an account there that is no program, or a failed read, exits.
 is_deployed() {
-  local program_id="$1" out
-  if out="$(solana program show "$program_id" --url "$RPC_URL" 2>&1)"; then
-    return 0
-  fi
-  if [[ "$out" == "Error: Unable to find the account ${program_id}" ]]; then
+  local program_id="$1" info
+  info="$(account_info "$program_id")" || exit 1
+  if [[ "$info" == null ]]; then
     return 1
   fi
-  echo "❌ solana program show ${program_id} failed: ${out}" >&2
+  if jq -e '.executable' <<<"$info" >/dev/null; then
+    return 0
+  fi
+  echo "❌ ${program_id} on ${CLUSTER} is an account but no program" >&2
   exit 1
 }
 
@@ -440,7 +459,7 @@ extend_program_data_if_needed() {
   local program_id="$2"
   is_deployed "$program_id" || return 0
   local current_len new_len shortfall
-  current_len="$(solana program show "$program_id" --url "$RPC_URL" | awk '/^Data Length:/ {print $3}')"
+  current_len="$(solana program show "$program_id" --url "$RPC_URL" --output json | jq -r '.dataLen')"
   [[ "$current_len" =~ ^[0-9]+$ ]] || { echo "❌ Could not read the data length of ${program_id}" >&2; exit 1; }
   new_len="$(stat -c %s "target/deploy/${name}.so")"
   (( new_len > current_len )) || return 0
@@ -508,9 +527,9 @@ upgrade_through_program() {
   program_id="$(get_program_id "$name")"
   extend_program_data_if_needed "$name" "$program_id"
   echo "Writing ${name}'s code to a buffer..."
-  output="$(solana program write-buffer "target/deploy/${name}.so" --keypair "$WALLET" --url "$RPC_URL")"
+  output="$(solana program write-buffer "target/deploy/${name}.so" --keypair "$WALLET" --url "$RPC_URL" --output json)"
   echo "$output"
-  buffer="$(awk '/^Buffer:/ {print $2}' <<<"$output")"
+  buffer="$(jq -r '.buffer // empty' <<<"$output")"
   if [[ -z "$buffer" ]]; then
     echo "❌ solana program write-buffer printed no buffer address" >&2
     exit 1
@@ -787,18 +806,14 @@ cmd_status() {
   echo ""
 
   # PAState PDA
-  local pa_pid pa_state_addr out
+  local pa_pid pa_state_addr pa_state
   pa_pid="$(get_program_id "protocol_adapter")"
-  pa_state_addr="$(solana find-program-derived-address "$pa_pid" string:pa_state --url "$RPC_URL" | awk 'NR == 1 { print $1 }')"
-  if [[ -n "$pa_state_addr" ]]; then
-    if out="$(solana account "$pa_state_addr" --url "$RPC_URL" 2>&1)"; then
-      echo "PAState PDA: ✅ initialized — ${pa_state_addr}"
-    elif [[ "$out" == "Error: AccountNotFound: pubkey=${pa_state_addr}" ]]; then
-      echo "PAState PDA: not initialized — ${pa_state_addr}"
-    else
-      echo "❌ solana account ${pa_state_addr} failed: ${out}" >&2
-      exit 1
-    fi
+  pa_state_addr="$(solana find-program-derived-address "$pa_pid" string:pa_state --output json | jq -r '.address')"
+  pa_state="$(account_info "$pa_state_addr")" || exit 1
+  if [[ "$pa_state" == null ]]; then
+    echo "PAState PDA: not initialized — ${pa_state_addr}"
+  else
+    echo "PAState PDA: ✅ initialized — ${pa_state_addr}"
   fi
 }
 
