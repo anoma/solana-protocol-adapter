@@ -158,6 +158,28 @@ async fn a_settlement_that_fits_one_transaction_settles_in_it() -> anyhow::Resul
     Ok(())
 }
 
+/// An upload an earlier run created and never closed (the run was killed
+/// mid-settlement) holds its id until it is closed; the payer's next run
+/// still settles from an upload.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upload_an_earlier_run_left_open_does_not_block_the_next_runs() -> anyhow::Result<()> {
+    let mut env = SolanaLocalEnv::setup_bare().await?;
+    let slot = env.protocol_adapter.rpc.get_slot().await?;
+    let left_open = env.protocol_adapter.instance().txdata_init_ix(
+        &env.protocol_adapter.payer_pubkey(),
+        0,
+        1,
+        slot + anoma_pa_solana_client::TXDATA_EXPIRY_SLOTS_DEFAULT,
+    );
+    env.send(&[left_open], &[])
+        .await
+        .context("failed to leave an earlier run's upload open")?;
+
+    let tx = prove_actions(&env, &[oversized_passthrough(95)?]).await?;
+    env.protocol_adapter.settled(tx).await?;
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_settlement_too_large_for_one_transaction_settles_from_an_upload() -> anyhow::Result<()> {
     let mut env = SolanaLocalEnv::setup_bare().await?;

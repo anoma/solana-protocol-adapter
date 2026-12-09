@@ -59,8 +59,6 @@ pub struct ProtocolAdapter {
     /// The forwarders the settled transactions call, which supply each
     /// call's accounts.
     pub forwarders: Forwarders,
-    /// The next transaction-data upload's id; each settlement takes one.
-    next_upload_id: u64,
     /// On a live cluster, what it is sent (`refuse_on_live_cluster`);
     /// `None` on a runtime of the harness's own, which is sent anything.
     live_cluster: Option<LiveCluster>,
@@ -87,7 +85,6 @@ impl ProtocolAdapter {
             verifier_program,
             commitment_tree: crate::commitment_tree::from_state(&state)?,
             forwarders: Forwarders::default(),
-            next_upload_id: 0,
             live_cluster: live.then(|| LiveCluster::new(program)),
         };
         adapter.ensure_latest_root(&state)?;
@@ -171,8 +168,9 @@ impl ProtocolAdapter {
         )?;
         self.ensure_latest_root(submission.state())?;
 
-        let upload_id = self.next_upload_id;
-        self.next_upload_id += 1;
+        // A random id: no upload of the payer's still open (another run's,
+        // one a killed run left) holds it, without the runs agreeing on ids.
+        let upload_id = getrandom::u64().context("failed to draw an upload id")?;
         let plan = submission.plan_settlement(upload_id, slot + TXDATA_EXPIRY_SLOTS_DEFAULT)?;
         self.refuse_on_live_cluster(&planned_instructions(&plan))?;
 
@@ -651,7 +649,6 @@ mod tests {
             verifier_program: VERIFIER,
             commitment_tree: FrontierCommitmentTree::new(0, vec![]).unwrap(),
             forwarders: Forwarders::default(),
-            next_upload_id: 0,
             live_cluster: Some(LiveCluster::new(ADAPTER)),
         }
     }
