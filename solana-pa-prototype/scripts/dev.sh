@@ -97,7 +97,7 @@ case "${1:-}" in
     run_in_project "./scripts/ops.sh build-release"
     ;;
 
-  anchor-test|deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|migrate-state|pause|unpause|status|balance|idl-publish|verify-build|upgrade-check|harness-programs|refresh-devnet-programs|idl-write|idl-check|validator|validator-deploy|lock-check|harness-lint|harness-test|fixture-gen-lint|fixture-gen-test)
+  anchor-test|deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|pause|unpause|status|balance|idl-publish|verify-build|upgrade-check|harness-programs|refresh-devnet-programs|idl-write|idl-check|validator|validator-deploy|lock-check|harness-lint|harness-test|fixture-gen-lint|fixture-gen-test)
     # Same command in ops.sh, which takes and checks the arguments; see its
     # usage for each one's flags and semantics.
     run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"

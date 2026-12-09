@@ -331,7 +331,7 @@ history_spec_files() {
 
 # The upgrade-path spec files, sorted: tests/upgrade/<program>.ts starts on
 # that program's previous build (tests/fixtures/previous/<program>.so),
-# upgrades it in place and migrates its accounts, each on its own validator.
+# upgrades it in place and runs it, each on its own validator.
 upgrade_spec_files() {
   find tests/upgrade -name '*.ts' | LC_ALL=C sort
 }
@@ -669,7 +669,9 @@ refresh_devnet_programs() {
 # upgradeable, with the provider wallet as upgrade authority (what
 # `anchor deploy` would set). Requires load_program_ids.
 # $1, if given, names a program to load at its previous build instead, from
-# tests/fixtures/previous/<name>.so: a cluster that has not been upgraded yet.
+# tests/fixtures/previous/<name>.so (previous/mock/<name>.so in mock mode,
+# the build with the mock verifier's selector compiled in): a cluster that
+# has not been upgraded yet.
 workspace_program_args() {
   local previous="${1:-}" name so
   WORKSPACE_PROGRAM_ARGS=()
@@ -681,6 +683,9 @@ workspace_program_args() {
     so="target/deploy/${name}.so"
     if [[ "$name" == "$previous" ]]; then
       so="tests/fixtures/previous/${name}.so"
+      if [[ "$PA_TEST_MODE" == "mock" ]]; then
+        so="tests/fixtures/previous/mock/${name}.so"
+      fi
     fi
     if [[ ! -f "$so" ]]; then
       echo "❌ ${so} is missing; build the programs first ('./scripts/anchor-test.sh build', or the default phase)." >&2

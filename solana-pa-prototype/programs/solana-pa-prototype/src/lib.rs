@@ -596,46 +596,6 @@ pub mod protocol_adapter {
         )
     }
 
-    /// Bring a state account in the previous schema version, which also
-    /// stored the verifier router and the proof selector, to this one, which
-    /// takes both from the build (`RISC_ZERO_VERIFIER_ROUTER`,
-    /// `RISC_ZERO_VERIFIER_SELECTOR`), as pa-evm's implementation holds them
-    /// as immutables. Announces the new version with `Initialized`: the
-    /// counterpart of the call pa-evm's owner passes to `upgradeToAndCall`,
-    /// run once by the owner, after the in-place upgrade and before any other
-    /// instruction, which all refuse the previous version. It parses the
-    /// previous layout rather than reinterpreting its bytes; the account
-    /// shrinks, and keeps the rent it holds.
-    pub fn migrate_state(ctx: Context<MigrateState>) -> Result<()> {
-        let info = ctx.accounts.pa_state.to_account_info();
-        require_keys_eq!(*info.owner, crate::ID, PAError::NotPreviousSchema);
-        let state = {
-            let data = info.try_borrow_data()?;
-            let body = data
-                .strip_prefix(PAStateAccount::DISCRIMINATOR)
-                .ok_or(PAError::NotPreviousSchema)?;
-            let previous = PreviousPAState::deserialize(&mut &body[..])
-                .map_err(|_| PAError::NotPreviousSchema)?;
-            require!(
-                previous.schema_version == PREVIOUS_SCHEMA_VERSION,
-                PAError::NotPreviousSchema
-            );
-            previous.migrate()
-        };
-        require_keys_eq!(
-            ctx.accounts.authority.key(),
-            state.owner,
-            PAError::OwnableUnauthorizedAccount
-        );
-        info.resize(PAStateAccount::space(state.depth(), state.denied_count()))?;
-        state.try_serialize(&mut &mut info.try_borrow_mut_data()?[..])?;
-        // As OpenZeppelin's `reinitializer(n)`, once the body ran.
-        emit_cpi!(Initialized {
-            version: SCHEMA_VERSION.into(),
-        });
-        Ok(())
-    }
-
     /// The release this build is. Mirrors pa-evm's `VERSION`: read from the
     /// deployed program (by simulation), it names the code an address runs,
     /// which an in-place upgrade changes.
@@ -1005,20 +965,6 @@ pub struct OwnerOnly<'info> {
 
     #[account(constraint = authority.key() == pa_state.owner @ PAError::OwnableUnauthorizedAccount)]
     pub authority: Signer<'info>,
-}
-
-#[event_cpi]
-#[derive(Accounts)]
-pub struct MigrateState<'info> {
-    /// The owner the previous layout stores; the handler checks it, since
-    /// the typed account cannot read the previous layout.
-    pub authority: Signer<'info>,
-
-    /// CHECK: The seeds pin the address; the handler requires this program
-    /// as owner and the previous schema's layout, which the typed account
-    /// cannot read.
-    #[account(mut, seeds = [PA_STATE_SEED], bump)]
-    pub pa_state: UncheckedAccount<'info>,
 }
 
 #[event_cpi]

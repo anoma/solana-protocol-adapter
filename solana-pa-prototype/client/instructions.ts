@@ -25,17 +25,6 @@ export function initializeAdapter(program: Program<ProtocolAdapter>, payer: Publ
   });
 }
 
-/**
- * `migrate_state`, signed by the owner: brings the state account from the
- * previous schema version to this build's, once, right after the upgrade.
- */
-export function migrateState(program: Program<ProtocolAdapter>, authority: PublicKey) {
-  return program.methods.migrateState().accountsPartial({
-    authority,
-    paState: derivePaStatePda(program.programId)[0],
-  });
-}
-
 // Every builder below takes the adapter's owner, stored in its state, as
 // `authority`.
 
