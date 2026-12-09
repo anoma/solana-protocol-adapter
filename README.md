@@ -81,6 +81,7 @@ entry point for one fixture.
 | `./scripts/dev.sh upgrade-check` | On a fresh local validator, initialize the PA and upgrade it through its own `upgrade`; require the result to be the deterministic build |
 | `./scripts/dev.sh harness-programs [--check]` | Write the harness's program binaries (the deterministic builds); `--check` fails when the committed ones are not |
 | `./scripts/dev.sh idl-write` / `idl-check` | Write the production IDLs: the adapter's to `solana-pa-prototype/idl/protocol_adapter.json` (the IDL every release tag holds) and the test forwarder's to `crates/integration-test/idls/test_forwarder.json` (the harness's bindings of it); `idl-check` fails when a committed file is not a fresh production build's IDL (CI runs it) |
+| `./scripts/dev.sh ops-flags-test` | Check that `scripts/ops.sh` refuses every flag and argument a command does not take and accepts the ones it does (no build, no network; CI runs it) |
 | `./scripts/dev.sh lock-check` / `lock-sync` | Check that each Cargo.lock is its manifests' resolution and the lockfiles agree on shared dependencies / re-lock them to the manifests |
 | `./scripts/dev.sh update-deps` | Regenerate `yarn.lock` |
 | `./scripts/dev.sh coverage` | Unit-test line coverage |
