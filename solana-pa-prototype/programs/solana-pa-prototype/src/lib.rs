@@ -784,7 +784,6 @@ fn execute_settlement(
         .get(..nullifier_count)
         .ok_or(PAError::InvalidTransactionData)?
         .iter();
-    #[cfg(not(test))]
     let mut forwarder_segments =
         external_calls::ForwarderSegments::new(accounts.remaining, nullifier_count)?;
 
@@ -837,7 +836,6 @@ fn execute_settlement(
                 }
             }
 
-            #[cfg(not(test))]
             forwarder_segments.execute(&resource.logic_ref(), resource.app_data(), events)?;
             emit_app_data_events(events, &resource.tag(), resource.app_data())
         })?;
