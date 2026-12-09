@@ -18,6 +18,7 @@ import {
   assertFixtureUnsettled,
   buildSettleRemainingAccounts,
   cpiEventsOf,
+  transactionOf,
   useAdapterSuite,
 } from "./utils/adapterSuite";
 
@@ -85,10 +86,16 @@ describe("protocol-adapter (Tree growth and multi-settlement)", () => {
     );
     assert.lengthOf(action.data.consumedLogicRefs, 1);
     assert.lengthOf(action.data.createdLogicRefs, 1);
+    const [settledAction] = transactionOf(fixture.tx_b64).actions;
+    assert.deepEqual(
+      Buffer.from(action.data.actionTreeRoot),
+      Buffer.from(settledAction.actionTreeRoot),
+      "ActionExecuted carries the action's tree root",
+    );
     assert.deepEqual(
       Buffer.from(executed.data.transactionId),
-      transactionIdOf([action.data.actionTreeRoot]),
-      "TransactionExecuted carries the keccak of the action tree roots",
+      transactionIdOf([settledAction.actionTreeRoot]),
+      "TransactionExecuted carries the keccak of the transaction's action tree roots",
     );
 
     const fwdEvents = events.filter((e) => e.name === "forwarderCallExecuted");

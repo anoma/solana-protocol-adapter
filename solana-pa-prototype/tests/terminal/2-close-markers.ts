@@ -8,7 +8,7 @@
 import { LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { assert } from "chai";
 import { localCloseAllMarkers, localCloseMarkersBatch } from "../utils/localOnly";
-import { assertFails } from "../utils/helpers";
+import { assertFails, confirmedTransaction, lamportsOf } from "../utils/helpers";
 import { provider, program, paState, ensurePaused, useAdapterSuite } from "../utils/adapterSuite";
 
 // ── Close instruction tests ──────────────────────────────────────────────
@@ -47,13 +47,10 @@ describe("protocol-adapter (Close instructions)", () => {
         })
       ).length;
       assert.isAbove(markersBefore, 0, "the deployment's settlements leave markers to close");
-      const balanceBefore = await provider.connection.getBalance(provider.wallet.publicKey);
+      const balanceBefore = await lamportsOf(provider.connection, provider.wallet.publicKey);
 
-      assert.equal(
-        await localCloseAllMarkers(program, provider.wallet.publicKey),
-        markersBefore,
-        "every marker is closed",
-      );
+      const { markers, signatures } = await localCloseAllMarkers(program, provider.wallet.publicKey);
+      assert.equal(markers.length, markersBefore, "every marker is closed");
 
       // Verify markers are gone
       const markersAfter = await provider.connection.getProgramAccounts(program.programId, {
@@ -61,10 +58,20 @@ describe("protocol-adapter (Close instructions)", () => {
       });
       assert.equal(markersAfter.length, 0, "All markers should be closed");
 
-      const balanceAfter = await provider.connection.getBalance(provider.wallet.publicKey);
-      assert.ok(balanceAfter > balanceBefore, "Authority should have received rent refund");
+      // The wallet receives every marker's rent and pays the closes' fees.
+      const balanceAfter = await lamportsOf(provider.connection, provider.wallet.publicKey);
+      const rent = markers.reduce((sum, { account }) => sum + account.lamports, 0);
+      const fees = (await Promise.all(signatures.map((sig) => confirmedTransaction(provider.connection, sig)))).reduce(
+        (sum, tx) => sum + tx.meta!.fee,
+        0,
+      );
       console.log(
-        `    Closed ${markersBefore} markers, recovered ${((balanceAfter - balanceBefore) / LAMPORTS_PER_SOL).toFixed(6)} SOL`,
+        `    Closed ${markersBefore} markers: ${rent / LAMPORTS_PER_SOL} SOL of rent, ${fees} lamports of fees`,
+      );
+      assert.equal(
+        balanceAfter - balanceBefore,
+        BigInt(rent - fees),
+        "the wallet receives the markers' rent, less the fees",
       );
     });
 

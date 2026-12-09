@@ -22,6 +22,7 @@ import {
   type Blockhash,
   compileTransaction,
   createKeyPairFromBytes,
+  createSolanaRpc,
   createTransactionMessage,
   getBase64EncodedWireTransaction,
   type Instruction,
@@ -282,6 +283,18 @@ export async function uploadTxData(
       .rpc();
   }
   return upload;
+}
+
+/**
+ * `account`'s balance in lamports, exactly: web3.js gives a balance as a
+ * number, which cannot hold every lamport of the local validator's wallet
+ * (above 2^53), so @solana/kit reads it as a bigint.
+ */
+export async function lamportsOf(connection: Connection, account: PublicKey): Promise<bigint> {
+  const { value } = await createSolanaRpc(connection.rpcEndpoint)
+    .getBalance(address(account.toBase58()), { commitment: "confirmed" })
+    .send();
+  return value;
 }
 
 /** Any 32 bytes that are not a real logic ref. */

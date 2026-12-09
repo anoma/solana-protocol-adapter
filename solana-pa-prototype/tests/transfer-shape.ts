@@ -12,6 +12,7 @@ import {
   deriveNullifierAccounts,
   cpiEventsOf,
   settleFromTxDataBuilder,
+  transactionOf,
   useAdapterSuite,
 } from "./utils/adapterSuite";
 
@@ -87,10 +88,16 @@ describe("protocol-adapter (Multi-action transfer-shape settlement)", () => {
 
     const txEvents = events.filter((e) => e.name === "transactionExecuted");
     assert.equal(txEvents.length, 1);
+    const actionTreeRoots = transactionOf(fx.tx_b64).actions.map((a: { actionTreeRoot: number[] }) => a.actionTreeRoot);
+    assert.deepEqual(
+      actionEvents.map((e) => Buffer.from(e.data.actionTreeRoot)),
+      actionTreeRoots.map((root: number[]) => Buffer.from(root)),
+      "each actionExecuted carries its action's tree root, in action order",
+    );
     assert.deepEqual(
       Buffer.from(txEvents[0].data.transactionId),
-      transactionIdOf(actionEvents.map((e) => e.data.actionTreeRoot)),
-      "the transaction id is the keccak of the action tree roots, in action order",
+      transactionIdOf(actionTreeRoots),
+      "the transaction id is the keccak of the transaction's action tree roots, in action order",
     );
 
     // Each created resource carries one resource payload (512 words) and one
