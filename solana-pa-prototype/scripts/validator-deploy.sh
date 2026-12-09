@@ -530,15 +530,17 @@ build_dev_idls() {
   done
 }
 
-# The production IDLs and TypeScript types alone, without the SBF compile:
-# what the operator scripts compile against. Leaves target/deploy untouched.
+# The cluster programs' production IDLs and TypeScript types alone, without
+# the SBF compile: what the operator scripts compile against. Leaves
+# target/deploy untouched.
 build_release_idls() {
-  local name
+  local target name
   load_workspace_programs
   require_cmd anchor
   echo "    Generating the production IDLs and types..."
   mkdir -p target/idl target/types
-  for name in "${PROGRAM_NAMES[@]}"; do
+  for target in "${PROGRAM_TARGETS[@]}"; do
+    name="${PROGRAM_BY_TARGET[$target]}"
     anchor idl build -p "$name" -o "target/idl/${name}.json" -t "target/types/${name}.ts"
   done
 }
