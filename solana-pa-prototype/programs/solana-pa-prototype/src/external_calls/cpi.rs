@@ -43,7 +43,7 @@ fn execute_forwarder_call(
     logic_ref: &arm_core::Digest,
     call: SolanaExternalCall,
     segment: &[AccountInfo<'_>],
-) -> anchor_lang::Result<crate::ForwarderCallExecuted> {
+) -> anchor_lang::Result<crate::events::ForwarderCallExecuted> {
     invoke_forwarder(&(*logic_ref).into(), &call.instruction_data, segment)?;
 
     let forwarder = *segment[0].key;
@@ -51,7 +51,7 @@ fn execute_forwarder_call(
 
     super::verify_output(&call.expected_output, &actual_output)?;
 
-    Ok(crate::ForwarderCallExecuted {
+    Ok(crate::events::ForwarderCallExecuted {
         untrusted_forwarder: forwarder,
         input: call.instruction_data,
         output: actual_output,

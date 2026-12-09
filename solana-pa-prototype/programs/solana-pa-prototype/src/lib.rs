@@ -127,7 +127,10 @@ pub mod upgrade;
 
 use arm_core::aggregation_instance::AggregationResourceInstance;
 pub use error::PAError;
-use events::event_discriminator;
+use events::{
+    emit_app_data_events, CommitmentTreeRootAdded, Initialized, KindTreeRootUpdated,
+    LogicRefDenied, OwnershipTransferred, Paused, TransactionExecuted, Unpaused, Upgraded,
+};
 use groth16::{check_selector, prepare_proof_for_verification};
 use merkle::{required_depth_for_leaves, EMPTY_TREE_ROOT_INITIAL, MAX_TREE_DEPTH};
 use state::*;
@@ -1335,111 +1338,6 @@ pub struct DevSetSchemaVersion<'info> {
     pub authority: Signer<'info>,
 }
 
-// Four separate event structs with identical fields: each has its own name and
-// so its own discriminator, enabling indexers to filter by payload category at
-// the log-parsing level without decoding the event body. Every event's
-// discriminator is `events::event_discriminator` of its signature, the name
-// followed by its field types.
-
-/// Mirrors pa-evm: `event ResourcePayload(bytes32 indexed tag, uint256 index,
-/// bytes blob);`.
-#[event(discriminator = &event_discriminator("ResourcePayload([u8;32],u256,bytes)"))]
-#[derive(Debug)]
-pub struct ResourcePayload {
-    pub tag: [u8; 32],
-    pub index: U256,
-    pub blob: Vec<u8>,
-}
-
-/// Mirrors pa-evm: `event DiscoveryPayload(bytes32 indexed tag, uint256
-/// index, bytes blob);`.
-#[event(discriminator = &event_discriminator("DiscoveryPayload([u8;32],u256,bytes)"))]
-#[derive(Debug)]
-pub struct DiscoveryPayload {
-    pub tag: [u8; 32],
-    pub index: U256,
-    pub blob: Vec<u8>,
-}
-
-/// Mirrors pa-evm: `event ExternalPayload(bytes32 indexed tag, uint256 index,
-/// bytes blob);`.
-#[event(discriminator = &event_discriminator("ExternalPayload([u8;32],u256,bytes)"))]
-#[derive(Debug)]
-pub struct ExternalPayload {
-    pub tag: [u8; 32],
-    pub index: U256,
-    pub blob: Vec<u8>,
-}
-
-/// Mirrors pa-evm: `event ApplicationPayload(bytes32 indexed tag, uint256
-/// index, bytes blob);`.
-#[event(discriminator = &event_discriminator("ApplicationPayload([u8;32],u256,bytes)"))]
-#[derive(Debug)]
-pub struct ApplicationPayload {
-    pub tag: [u8; 32],
-    pub index: U256,
-    pub blob: Vec<u8>,
-}
-
-/// Mirrors pa-evm: `event KindTreeRootUpdated(bytes32 indexed kindTreeRoot);`.
-#[event(discriminator = &event_discriminator("KindTreeRootUpdated([u8;32])"))]
-#[derive(Debug)]
-pub struct KindTreeRootUpdated {
-    pub kind_tree_root: [u8; 32],
-}
-
-/// Mirrors OpenZeppelin Pausable: `event Paused(address account);`.
-#[event(discriminator = &event_discriminator("Paused(pubkey)"))]
-#[derive(Debug)]
-pub struct Paused {
-    pub account: Pubkey,
-}
-
-/// Mirrors OpenZeppelin Pausable: `event Unpaused(address account);`.
-#[event(discriminator = &event_discriminator("Unpaused(pubkey)"))]
-#[derive(Debug)]
-pub struct Unpaused {
-    pub account: Pubkey,
-}
-
-/// Mirrors OpenZeppelin Ownable: `event OwnershipTransferred(address indexed
-/// previousOwner, address indexed newOwner);`. The zero key stands for no
-/// owner: the previous owner when `initialize` sets the first one, the new owner when `renounce_ownership` gives it up.
-#[event(discriminator = &event_discriminator("OwnershipTransferred(pubkey,pubkey)"))]
-#[derive(Debug)]
-pub struct OwnershipTransferred {
-    pub previous_owner: Pubkey,
-    pub new_owner: Pubkey,
-}
-
-/// Mirrors OpenZeppelin Initializable: `event Initialized(uint64 version);`.
-/// `initialize` announces the state's schema version.
-#[event(discriminator = &event_discriminator("Initialized(u64)"))]
-#[derive(Debug)]
-pub struct Initialized {
-    pub version: u64,
-}
-
-/// Mirrors ERC1967: `event Upgraded(address indexed implementation);`. A
-/// Solana program keeps its address across upgrades, so the new code is
-/// named by its executable hash: sha256 of the code without trailing zero
-/// bytes, which `solana-verify get-program-hash` reports for the deployed
-/// program.
-#[event(discriminator = &event_discriminator("Upgraded([u8;32])"))]
-#[derive(Debug)]
-pub struct Upgraded {
-    pub implementation_hash: [u8; 32],
-}
-
-/// Mirrors pa-evm: `event CommitmentTreeRootAdded(bytes32 root);`: the
-/// empty tree's root at initialization, then the root each settlement that
-/// appends commitments produces.
-#[event(discriminator = &event_discriminator("CommitmentTreeRootAdded([u8;32])"))]
-#[derive(Debug)]
-pub struct CommitmentTreeRootAdded {
-    pub root: [u8; 32],
-}
-
 /// A logic ref to add to a denylist, as pa-evm's `DeniedLogicRef`:
 /// `consumed` names the denylist for consumed resources, else the one for
 /// created resources.
@@ -1447,51 +1345,6 @@ pub struct CommitmentTreeRootAdded {
 pub struct DeniedLogicRef {
     pub logic_ref: [u8; 32],
     pub consumed: bool,
-}
-
-/// Mirrors pa-evm: `event LogicRefDenied(bytes32 indexed logicRef, bool
-/// consumed);`.
-#[event(discriminator = &event_discriminator("LogicRefDenied([u8;32],bool)"))]
-#[derive(Debug)]
-pub struct LogicRefDenied {
-    pub logic_ref: [u8; 32],
-    pub consumed: bool,
-}
-
-/// Mirrors pa-evm: `event ActionExecuted(bytes32 actionTreeRoot,
-/// bytes32[] nullifiers, bytes32[] consumedLogicRefs, bytes32[] commitments,
-/// bytes32[] createdLogicRefs);`. The commitments are appended to the tree in
-/// the order listed, action after action.
-#[event(discriminator = &event_discriminator(
-    "ActionExecuted([u8;32],vec<[u8;32]>,vec<[u8;32]>,vec<[u8;32]>,vec<[u8;32]>)"
-))]
-#[derive(Debug)]
-pub struct ActionExecuted {
-    pub action_tree_root: [u8; 32],
-    pub nullifiers: Vec<[u8; 32]>,
-    pub consumed_logic_refs: Vec<[u8; 32]>,
-    pub commitments: Vec<[u8; 32]>,
-    pub created_logic_refs: Vec<[u8; 32]>,
-}
-
-/// Mirrors pa-evm: `event TransactionExecuted(bytes32 indexed transactionId);`,
-/// the Keccak-256 hash of the concatenated action tree roots: the message the
-/// delta proof signs, unique per transaction and known to the sender before
-/// submission.
-#[event(discriminator = &event_discriminator("TransactionExecuted([u8;32])"))]
-#[derive(Debug)]
-pub struct TransactionExecuted {
-    pub transaction_id: [u8; 32],
-}
-
-/// Mirrors pa-evm: `event ForwarderCallExecuted(address indexed
-/// untrustedForwarder, bytes input, bytes output);`.
-#[event(discriminator = &event_discriminator("ForwarderCallExecuted(pubkey,bytes,bytes)"))]
-#[derive(Debug)]
-pub struct ForwarderCallExecuted {
-    pub untrusted_forwarder: Pubkey,
-    pub input: Vec<u8>,
-    pub output: Vec<u8>,
 }
 
 /// Whether the router has emergency-stopped the verifier it routes this
@@ -1508,32 +1361,4 @@ fn verifier_paused(entry: &AccountInfo) -> Result<bool> {
     let entry = verifier_router::accounts::VerifierEntry::try_deserialize(&mut &data[..])
         .map_err(|_| error!(PAError::InvalidVerifierEntry))?;
     Ok(entry.estopped)
-}
-
-fn emit_app_data_events(
-    events: &events::EventCpi,
-    tag: &arm_core::Digest,
-    app_data: &arm_core::logic_instance::AppData,
-) -> Result<()> {
-    let tag_bytes: [u8; 32] = (*tag).into();
-
-    macro_rules! emit_payloads {
-        ($payloads:expr, $Event:ident) => {
-            for (i, payload) in $payloads.iter().enumerate() {
-                if payload.deletion_criterion == DELETION_CRITERION_NEVER {
-                    events.emit(&$Event {
-                        tag: tag_bytes,
-                        index: U256::from(i),
-                        blob: arm_core::utils::words_to_bytes(&payload.blob).to_vec(),
-                    })?;
-                }
-            }
-        };
-    }
-
-    emit_payloads!(app_data.resource_payload, ResourcePayload);
-    emit_payloads!(app_data.discovery_payload, DiscoveryPayload);
-    emit_payloads!(app_data.external_payload, ExternalPayload);
-    emit_payloads!(app_data.application_payload, ApplicationPayload);
-    Ok(())
 }

@@ -63,9 +63,9 @@ mod txdata_expiry_bounds_tests {
 
 mod settle_order_tests {
     use crate::error::PAError;
+    use crate::events::ActionExecuted;
     use crate::settle::process_action;
     use crate::tests::utils::{consumed, created};
-    use crate::ActionExecuted;
     use arm_core::aggregation_instance::{ActionAggregated, AggregationResourceInstance};
     use arm_core::Digest;
 
