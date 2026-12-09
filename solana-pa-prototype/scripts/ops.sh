@@ -853,8 +853,8 @@ HARNESS_PROGRAMS=(
   "block_time_forwarder"
 )
 HARNESS_DIR="${PROJECT_DIR}/../crates/integration-test"
-FIXTURE_GEN_DIR="${PROJECT_DIR}/tools/fixture-gen"
 HARNESS_PROGRAMS_DIR="${HARNESS_DIR}/programs"
+FIXTURE_GEN_DIR="${PROJECT_DIR}/tools/fixture-gen"
 
 # Build the harness programs deterministically and write them to
 # HARNESS_PROGRAMS_DIR; with --check, fail instead when a committed binary is

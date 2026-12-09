@@ -98,12 +98,26 @@ jobs:
         working-directory: ./solana-pa-prototype
         run: ./scripts/ops.sh unit-test
 
-  # The integration-test harness (crates/integration-test, its own
-  # workspace): its format check, clippy and local tests on surfpool. Its e2e
-  # cases need a prover (ops.sh harness-test --e2e).
-  harness:
-    name: Harness
+  # The workspaces of their own besides the programs: the integration-test
+  # harness (crates/integration-test; its local tests on surfpool, its e2e
+  # cases need a prover: ops.sh harness-test --e2e) and fixture-gen
+  # (tools/fixture-gen, which generates every committed fixture; its tests
+  # execute guests in risc0's dev mode, so they need no prover). For each, its
+  # format check, clippy and tests.
+  workspaces:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Harness
+            workspace: crates/integration-test
+            ops: harness
+          - name: Fixture Gen
+            workspace: solana-pa-prototype/tools/fixture-gen
+            ops: fixture-gen
     steps:
       - uses: actions/checkout@v7
         with:
@@ -118,45 +132,15 @@ jobs:
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crates/integration-test
+          workspaces: ${{ matrix.workspace }}
 
       - name: Check formatting and run clippy
         working-directory: ./solana-pa-prototype
-        run: ./scripts/ops.sh harness-lint
+        run: ./scripts/ops.sh ${{ matrix.ops }}-lint
 
       - name: Run tests
         working-directory: ./solana-pa-prototype
-        run: ./scripts/ops.sh harness-test
-
-  # fixture-gen (tools/fixture-gen, its own workspace), which generates every
-  # committed fixture: its format check, clippy and tests. The tests execute
-  # guests in risc0's dev mode, so they need no prover, toolchain or container.
-  fixture-gen:
-    name: Fixture Gen
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_VERSION }}
-          components: rustfmt, clippy
-
-      - name: Setup Rust cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: solana-pa-prototype/tools/fixture-gen
-
-      - name: Check formatting and run clippy
-        working-directory: ./solana-pa-prototype
-        run: ./scripts/ops.sh fixture-gen-lint
-
-      - name: Run tests
-        working-directory: ./solana-pa-prototype
-        run: ./scripts/ops.sh fixture-gen-test
+        run: ./scripts/ops.sh ${{ matrix.ops }}-test
 
   # The integration-test harness ships the programs it loads; each must be
   # the deterministic build of this commit.
