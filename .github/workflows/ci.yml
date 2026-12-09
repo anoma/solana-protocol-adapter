@@ -151,6 +151,57 @@ jobs:
         working-directory: ./solana-pa-prototype
         run: ./scripts/ops.sh harness-programs --check
 
+  # An upgrade ships the deterministic build and nothing else (ops.sh
+  # upgrade-check). A job of its own: on this runner the solana-verify build
+  # runs in rootful Docker, so a target/ it creates first is root-owned and the
+  # host-side IDL build cannot write there; here the IDL build creates it.
+  upgrade-check:
+    name: Upgrade Ships the Deterministic Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      # Caches ~/.cargo/bin, so solana-verify is built once per version.
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install solana-verify
+        run: cargo install solana-verify --version 0.5.2 --locked
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install Yarn
+        run: npm install -g yarn
+
+      - name: Install Solana CLI
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v${{ env.SOLANA_VERSION }}/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> $GITHUB_PATH
+
+      - name: Create Solana keypair
+        run: solana-keygen new --no-bip39-passphrase
+
+      - name: Install Anchor CLI
+        run: |
+          curl -fsSL -o anchor "https://github.com/otter-sec/anchor/releases/download/v${{ env.ANCHOR_VERSION }}/anchor-${{ env.ANCHOR_VERSION }}-x86_64-unknown-linux-gnu"
+          chmod +x anchor
+          sudo mv anchor /usr/local/bin/
+
+      - name: Check an upgrade ships the deterministic build
+        working-directory: ./solana-pa-prototype
+        run: ./scripts/ops.sh upgrade-check
+
   # Build the programs once; the per-mode test jobs below reuse the
   # artifacts instead of repeating the SBF build.
   anchor-build:

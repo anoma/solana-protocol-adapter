@@ -79,6 +79,8 @@ Commands:
   verify-build [--cluster <c>]
                          Deterministic solana-verify Docker build of the PA;
                          with a cluster, compares against the deployed hash
+  upgrade-check          On a fresh local validator, initialize and upgrade the
+                         PA; require the result to be the deterministic build
   harness-programs [--check]
                          Deterministic builds of the four programs the
                          integration-test harness loads (the PA, the mock
@@ -128,10 +130,8 @@ Flags:
   --no-idl         build-dev: skip IDL generation (faster compile check)
   --dev-teardown   deploy/upgrade: build with the dev-teardown feature
                    (close_markers_batch enabled). Localnet only.
-  --prebuilt       deploy/upgrade: ship the existing target/deploy artifacts
-                   without rebuilding (for verify-build output); test: run the
-                   cluster run against the programs already deployed (a
-                   running local validator included)
+  --prebuilt       test: run the cluster run against the programs already
+                   deployed (a running local validator included)
   --mode <m>       test: real runs the suite against Groth16 fixtures and
                    the devnet-cloned verifier; mock runs it against mock
                    fixtures and the localnet mock verifier. mock is
@@ -228,6 +228,10 @@ done
 
 validate_test_mode "$TEST_MODE"
 [[ -n "$COMMAND" ]] || usage
+if [[ "$PREBUILT" == "true" && "$COMMAND" != "test" ]]; then
+  echo "❌ --prebuilt applies to test only; deploy and upgrade always ship the deterministic build they make." >&2
+  exit 1
+fi
 
 # ---------- cluster resolution ----------
 
@@ -445,30 +449,14 @@ upgrade_through_program() {
   print_explorer_link "$program_id"
 }
 
+# Build what deploy/upgrade ships, into target/deploy/: by default the
+# production IDLs and types the TS scripts import, then each target's
+# deterministic build at this cluster's addresses and build configuration,
+# the binary verify-build and a remote verification reproduce. The build runs
+# here, immediately before shipping, so the binary shipped is never whatever
+# another build (a development, mock-selector or other cluster's build) last
+# left in target/deploy/.
 build_for_deploy() {
-  if [[ "$PREBUILT" == "true" ]]; then
-    if [[ "$DEV_TEARDOWN" == "true" ]]; then
-      echo "❌ --prebuilt and --dev-teardown are contradictory: --prebuilt deploys" >&2
-      echo "   existing artifacts without building anything." >&2
-      exit 1
-    fi
-    # Deploy the artifacts already in target/deploy/ — the path for shipping
-    # a solana-verify deterministic build, which a rebuild here would clobber —
-    # with the production IDLs and types the upgrade's script imports.
-    local t so
-    for t in $(resolve_targets "$TARGET"); do
-      so="target/deploy/${PROGRAM_BY_TARGET[$t]}.so"
-      if [[ ! -f "$so" ]]; then
-        echo "❌ --prebuilt: ${so} does not exist. Build it first (e.g. verify-build" >&2
-        echo "   for the PA's deterministic artifact, build-release for the rest)." >&2
-        exit 1
-      fi
-    done
-    echo "    Deploying prebuilt artifacts from target/deploy/ (no build)."
-    build_release_idls
-    return 0
-  fi
-
   if [[ "$DEV_TEARDOWN" == "true" ]]; then
     if [[ "$ALLOW_DEV_TEARDOWN" != "true" ]]; then
       echo "❌ --dev-teardown is refused on ${CLUSTER}: close_markers_batch deletes" >&2
@@ -477,9 +465,15 @@ build_for_deploy() {
       exit 1
     fi
     build_programs_dev
-  else
-    build_programs_release
+    return 0
   fi
+
+  local t
+  build_release_idls
+  for t in $(resolve_targets "$TARGET"); do
+    deterministic_build "${PROGRAM_BY_TARGET[$t]}"
+    assert_release_idl_lacks_dev_only "${PROGRAM_BY_TARGET[$t]}"
+  done
 }
 
 # The path of <name>'s keypair, from the uncommitted env/<cluster>.keys.env
@@ -853,9 +847,8 @@ cmd_idl_check() {
 
 # Deterministic (verifiable) build of the PA via solana-verify's pinned
 # Docker image; with a cluster, also compares against the deployed program's
-# hash. The resulting target/deploy/protocol_adapter.so is the artifact that
-# must be shipped (deploy/upgrade --prebuilt) for verification to succeed —
-# any local rebuild produces different bytes.
+# hash. deploy and upgrade ship this same build, made at their cluster's
+# addresses and build configuration.
 cmd_verify_build() {
   deterministic_build protocol_adapter
 
@@ -864,18 +857,49 @@ cmd_verify_build() {
   echo "Built executable hash: ${built}"
 
   if [[ -n "$CLUSTER" ]]; then
-    local pid deployed
-    pid="$(get_program_id "protocol_adapter")"
-    deployed="$(solana-verify get-program-hash -u "$RPC_URL" "$pid")"
-    echo "Deployed program hash: ${deployed} (${pid}, ${CLUSTER})"
-    if [[ "$built" == "$deployed" ]]; then
-      echo "✅ Deployed program matches the deterministic build."
-    else
-      echo "❌ Deployed program does NOT match the deterministic build."
-      echo "   Ship the artifact with: ./scripts/dev.sh upgrade pa --cluster ${CLUSTER} --prebuilt"
-      exit 1
-    fi
+    require_deployed_pa_is "$built"
   fi
+}
+
+# Require the PA deployed on CLUSTER to have executable hash <hash>. It is
+# read at the commitment deploy and upgrade confirm at: solana-verify's
+# get-program-hash reads finalized state, which still holds the previous
+# program for about 32 slots after an upgrade.
+require_deployed_pa_is() {
+  local expected="$1" pid dump="target/verify/protocol_adapter.deployed.so" deployed
+  pid="$(get_program_id "protocol_adapter")"
+  mkdir -p target/verify
+  solana program dump --commitment confirmed -u "$RPC_URL" "$pid" "$dump"
+  deployed="$(solana-verify get-executable-hash "$dump")"
+  echo "Deployed program hash: ${deployed} (${pid}, ${CLUSTER})"
+  if [[ "$deployed" != "$expected" ]]; then
+    echo "❌ Deployed program does NOT match the deterministic build (${expected})." >&2
+    echo "   Ship it with: ./scripts/dev.sh upgrade pa --cluster ${CLUSTER}" >&2
+    exit 1
+  fi
+  echo "✅ Deployed program matches the deterministic build."
+}
+
+# The check, which CI runs, that upgrade ships the deterministic build and
+# nothing else, through the path a live adapter takes. On a fresh local
+# validator the harness's deterministic build of the PA, which
+# harness-programs --check holds to the source, is initialized (so its
+# upgrade authority is its own PDA and upgrade goes through its `upgrade`),
+# then upgraded. upgrade-program.ts requires the program to run the buffer's
+# code after the upgrade, and this check requires it to run the harness's
+# build, so the buffer the upgrade shipped is that build.
+cmd_upgrade_check() {
+  local harness_pa="${HARNESS_PROGRAMS_DIR}/protocol_adapter.so" expected
+  expected="$(solana-verify get-executable-hash "$harness_pa")"
+  trap 'stop_validator' EXIT INT TERM
+  start_validator --upgradeable-program "$(get_program_id protocol_adapter)" "$harness_pa" "$WALLET"
+  PA_OWNER="$(solana-keygen pubkey "$WALLET")"
+  export PA_OWNER
+  prepare_pa_script
+  init_pa
+  TARGET=pa
+  cmd_upgrade
+  require_deployed_pa_is "$expected"
 }
 
 # Publish each target program's production IDL on chain as the program's
@@ -896,14 +920,15 @@ cmd_idl_publish() {
     require_deployed "$(get_program_id "${PROGRAM_BY_TARGET[$t]}")" "$t" "deploy ${t}"
   done
 
-  build_programs_release
+  build_release_idls
 
   for t in $targets; do
+    assert_release_idl_lacks_dev_only "${PROGRAM_BY_TARGET[$t]}"
     publish_idl "${PROGRAM_BY_TARGET[$t]}"
   done
 }
 
-# Publish <name>'s production IDL, built by build_programs_release, as the
+# Publish <name>'s production IDL, built by build_release_idls, as the
 # program's canonical Program Metadata IDL account, and check the cluster
 # serves exactly that file.
 publish_idl() {
@@ -1061,6 +1086,18 @@ case "$COMMAND" in
     fi
     cmd_verify_build
     ;;
+  upgrade-check)
+    if [[ -n "$CLUSTER" ]]; then
+      echo "❌ upgrade-check upgrades on a local validator it starts; it takes no --cluster." >&2
+      exit 1
+    fi
+    CLUSTER=localnet
+    require_cmd solana-test-validator
+    require_cmd solana
+    require_cmd solana-keygen
+    resolve_cluster
+    cmd_upgrade_check
+    ;;
   harness-programs)
     if [[ -n "$CLUSTER" ]]; then
       echo "❌ harness-programs builds at the local addresses; it takes no --cluster." >&2
@@ -1131,8 +1168,8 @@ case "$COMMAND" in
   test)
     # --prebuilt: run the cluster-safe subset against already-deployed
     # programs on the given cluster (including a validator already running
-    # on localnet) — the validation path for verify-build artifacts, which
-    # the full flow would rebuild and clobber.
+    # on localnet), such as the build `deploy --cluster localnet` shipped,
+    # which the full flow would replace with its own.
     if [[ "$PREBUILT" != "true" && ( -z "$CLUSTER" || "$CLUSTER" == "localnet" ) ]]; then
       # Full deterministic local flow: build, then the spec files
       # (all, or the ones given) on one validator with the programs loaded at
