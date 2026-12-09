@@ -11,7 +11,7 @@ use arm_core::aggregation_instance::{
     ActionAggregated, AggregationInstance, AggregationResourceInstance,
 };
 
-use crate::ActionExecuted;
+use crate::events::ActionExecuted;
 
 fn resources(instance: &AggregationInstance) -> impl Iterator<Item = &AggregationResourceInstance> {
     instance.actions.iter().flat_map(|a| &a.resource_instances)
