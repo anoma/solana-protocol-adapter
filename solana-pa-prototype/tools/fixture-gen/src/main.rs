@@ -3,45 +3,33 @@ use anoma_pa_solana_client::generated::protocol_adapter::types as adapter;
 use anoma_pa_solana_client::merkle::merkle_path;
 use anoma_pa_solana_client::settlement::{encoded, settled_resources};
 use anoma_pa_solana_client::MOCK_SELECTOR;
+use anoma_pa_testkit::environment::Prover as _;
+use anoma_pa_testkit::fixtures::passthrough::{PASSTHROUGH_LOGIC_PK, PASSTHROUGH_LOGIC_VK};
+use anoma_pa_testkit::prover::{LocalProver, QueueProver, Risc0Prover};
+use anoma_pa_testkit::witness::{ActionWitnesses, LogicWitness};
 use anyhow::{anyhow, bail, Context, Result};
-use arm::action::Action;
 use arm::action_tree::ActionTree;
 use arm::compliance::{ComplianceWitness, KindPath, INITIAL_ROOT};
-use arm::compliance_unit::ComplianceUnit;
-use arm::constants::{
-    global_kind_tree, init_kind_tree_from_file, kind_tree_root, BATCH_AGGREGATION_PK,
-    COMPLIANCE_PK, COMPLIANCE_VK,
-};
+use arm::constants::{global_kind_tree, init_kind_tree_from_file, kind_tree_root};
 use arm::logic_instance::ExpirableBlob;
 use arm::logic_instance::{AppData, LogicInstance};
-use arm::logic_proof::LogicVerifier;
 use arm::merkle_path::MerklePath;
 use arm::nullifier_key::NullifierKey;
-use arm::proving_system::{JournalEncoding, ProofType as LocalProofType};
+use arm::proving_system::JournalEncoding;
 use arm::resource::{Resource, ResourceWitness, ResourceWitnessConsumed};
-use arm::transaction::{Delta, Transaction};
+use arm::transaction::Transaction;
 use arm::Digest;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use futures::future::try_join_all;
-use heliax_ap_orchestrator_sdk::{
-    AggregateProofResult, BaseProofResult, GpuComplianceProofPayload, GpuLogicProofPayload, Job,
-    ProofPayload, ProofType as QueueProofType, QueueClient, JOB_KIND_GPU_AGGREGATION_PROOF,
-};
 use k256::Scalar;
-use risc0_zkvm::sha::{Digestible as _, Sha256 as _};
-use risc0_zkvm::{InnerReceipt, MaybePruned, Receipt, ReceiptClaim};
 use serde::{Deserialize, Serialize};
 use solana_pa::verifier_router::types::Seal;
 use std::collections::BTreeSet;
 use std::env;
 use std::fs;
-use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-
-use anoma_pa_testkit::fixtures::passthrough::{PASSTHROUGH_LOGIC_PK, PASSTHROUGH_LOGIC_VK};
 
 /// The kind tree a fixture commits to unless `--kind-tree` names another:
 /// the committed empty tree. The compliance circuit commits the root of the
@@ -49,263 +37,29 @@ use anoma_pa_testkit::fixtures::passthrough::{PASSTHROUGH_LOGIC_PK, PASSTHROUGH_
 /// initialization, so fixtures and deployment tooling must agree on this file.
 const KIND_TREE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/kind_tree.json");
 
-/// Per-HTTP-request timeout for queue calls. Queue-side job timeouts (5–10 min)
-/// are independent.
-const QUEUE_REQUEST_TIMEOUT: Duration = Duration::from_secs(65);
-/// How often to re-poll the queue while waiting for a job to finish.
-const QUEUE_POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// The aggregation journal encoding the Solana adapter verifies.
+const JOURNAL_ENCODING: JournalEncoding = JournalEncoding::Risc0Serde;
 
-/// Build a queue client from `QUEUE_BASE_URL` + `QUEUE_AUTH_TOKEN`. Both are
-/// required when the queue prover is selected (see `Prover`/`--prover`); the
-/// local prover needs neither.
-fn build_queue_client() -> Result<QueueClient> {
-    let base_url = env::var("QUEUE_BASE_URL")
-        .map_err(|_| anyhow!("QUEUE_BASE_URL must be set (workers queue endpoint)"))?;
-    let auth_token = env::var("QUEUE_AUTH_TOKEN")
-        .map_err(|_| anyhow!("QUEUE_AUTH_TOKEN must be set (workers queue bearer token)"))?;
-    QueueClient::builder(&base_url)
-        .timeout(QUEUE_REQUEST_TIMEOUT)
-        .auth_token(&auth_token)
-        .build()
-        .map_err(|e| anyhow!("failed to build queue client: {e}"))
-}
-
-/// Submit one compliance witness to the queue and return the resulting
-/// `ComplianceUnit`. Verifies the response was generated under the
-/// `COMPLIANCE_VK` we sent so we can't accept a proof for a different
-/// statement.
-async fn queue_compliance_proof(
-    client: &QueueClient,
-    witness: &ComplianceWitness,
-) -> Result<ComplianceUnit> {
-    let witness_words = risc0_zkvm::serde::to_vec(witness)
-        .map_err(|e| anyhow!("encode compliance witness: {e}"))?;
-    let payload = GpuComplianceProofPayload(ProofPayload {
-        witness: witness_words,
-        proving_key: COMPLIANCE_PK.to_vec(),
-        proof_type: QueueProofType::Succinct,
-        verifying_key: COMPLIANCE_VK.as_bytes().to_vec(),
-    });
-    let result: BaseProofResult = client
-        .submit_and_wait(payload, QUEUE_POLL_INTERVAL)
-        .await
-        .map_err(|e| anyhow!("queue compliance dispatch: {e}"))?;
-    if result.verifying_key != COMPLIANCE_VK.as_bytes() {
-        bail!("queue returned compliance proof for a different verifying key");
-    }
-    Ok(ComplianceUnit {
-        proof: result.receipt,
-        instance: result.instance,
-    })
-}
-
-/// Submit one logic-proof job (any logic guest ELF) and return `(receipt,
-/// journal)` so the caller can plug into the existing `LogicVerifier` /
-/// journal-bytes plumbing.
-async fn queue_logic_proof<W: Serialize>(
-    client: &QueueClient,
-    proving_key: &[u8],
-    verifying_key: &Digest,
-    instance: &W,
-) -> Result<(Vec<u8>, Vec<u8>)> {
-    let witness_words =
-        risc0_zkvm::serde::to_vec(instance).map_err(|e| anyhow!("encode logic witness: {e}"))?;
-    let payload = GpuLogicProofPayload(ProofPayload {
-        witness: witness_words,
-        proving_key: proving_key.to_vec(),
-        proof_type: QueueProofType::Succinct,
-        verifying_key: verifying_key.as_bytes().to_vec(),
-    });
-    let result: BaseProofResult = client
-        .submit_and_wait(payload, QUEUE_POLL_INTERVAL)
-        .await
-        .map_err(|e| anyhow!("queue logic dispatch: {e}"))?;
-    if result.verifying_key != verifying_key.as_bytes() {
-        bail!("queue returned logic proof for a different verifying key");
-    }
-    Ok((result.receipt, result.instance))
-}
-
-/// The queue's aggregation job, naming the journal encoding the worker
-/// decodes: the published SDK's (0.18.0) names none, and the worker then
-/// decodes the journal as ABI, which a Solana (risc0-serde) aggregation fails.
-/// Built on the SDK's public `Job` trait under the SDK's kind, as the queue's
-/// `AggregationProofRequest` defines it.
-#[derive(Debug, Serialize)]
-struct AggregationJob {
-    transaction: Vec<u8>,
-    batch_aggregation_pk: Option<Vec<u8>>,
-    compliance_vk: Option<Vec<u8>>,
-    /// The queue's name of `JournalEncoding::Risc0Serde`.
-    journal_encoding: &'static str,
-}
-
-impl Job for AggregationJob {
-    const KIND: &'static str = JOB_KIND_GPU_AGGREGATION_PROOF;
-    fn timeout_seconds(&self) -> u64 {
-        600
-    }
-}
-
-/// The aggregation job of the bincode transaction `transaction`: our circuit
-/// images, the Solana adapter's journal encoding.
-fn aggregation_job(transaction: Vec<u8>) -> AggregationJob {
-    AggregationJob {
-        transaction,
-        batch_aggregation_pk: Some(BATCH_AGGREGATION_PK.to_vec()),
-        compliance_vk: Some(COMPLIANCE_VK.as_bytes().to_vec()),
-        journal_encoding: "Risc0Serde",
-    }
-}
-
-/// Hand the transaction to the queue's GPU aggregation worker. Caller-supplied
-/// `BATCH_AGGREGATION_PK` and `COMPLIANCE_VK` pin the worker to our circuit
-/// images. Returns a transaction with `aggregation` populated and the
-/// individual base proofs erased.
-async fn queue_aggregate_proof(client: &QueueClient, tx: Transaction) -> Result<Transaction> {
-    let serialized = bincode::serialize(&tx).context("serialize tx for aggregation")?;
-    let payload = aggregation_job(serialized);
-    let result: AggregateProofResult = client
-        .submit_and_wait(payload, QUEUE_POLL_INTERVAL)
-        .await
-        .map_err(|e| anyhow!("queue aggregation dispatch: {e}"))?;
-    bincode::deserialize(&result.transaction).context("deserialize aggregated tx")
-}
-
-/// Which prover backend generates the base and aggregation proofs.
-///
-/// `Local` runs risc0's CPU prover in-process (`default_prover()` with no
-/// `BONSAI_API_URL` set, so it never dials out); the Groth16 aggregation step
-/// still shells out to a container runtime (podman/docker) for the STARK ->
-/// Groth16 wrapper, same as any local risc0 groth16 proof. `Queue` dispatches
-/// to the AnomaPay workers queue instead.
+/// The pa-testkit prover a fixture is proven with.
 enum Prover {
-    Local,
-    Queue(QueueClient),
-}
-
-/// How a prover runs independent proving jobs.
-#[derive(Clone, Copy)]
-enum JobScheduling {
-    /// All at once: the queue proves them on its own workers.
-    Concurrent,
-    /// One at a time: concurrent local proofs exhaust the machine's CPU and
-    /// memory.
-    Sequential,
+    /// Constrains the circuits natively and emits a mock seal (selector
+    /// 0xffffffff) only the localnet mock verifier accepts; proves nothing.
+    Local(LocalProver),
+    /// risc0's prover in-process; its Groth16 step needs podman/docker.
+    Risc0(Risc0Prover),
+    /// The AnomaPay workers queue.
+    Queue(QueueProver),
 }
 
 impl Prover {
-    fn scheduling(&self) -> JobScheduling {
-        match self {
-            Prover::Queue(_) => JobScheduling::Concurrent,
-            Prover::Local => JobScheduling::Sequential,
-        }
-    }
-}
-
-/// Run independent jobs under `scheduling`, returning their results in input
-/// order. A job does no work until it is awaited, so `Sequential` starts
-/// each only after the previous one finished.
-async fn run_jobs<T>(
-    scheduling: JobScheduling,
-    jobs: impl IntoIterator<Item = impl Future<Output = Result<T>>>,
-) -> Result<Vec<T>> {
-    match scheduling {
-        JobScheduling::Concurrent => try_join_all(jobs).await,
-        JobScheduling::Sequential => {
-            let mut results = Vec::new();
-            for job in jobs {
-                results.push(job.await?);
-            }
-            Ok(results)
-        }
-    }
-}
-
-/// Run two independent jobs of different result types under `scheduling`.
-async fn run_job_pair<A, B>(
-    scheduling: JobScheduling,
-    first: impl Future<Output = Result<A>>,
-    second: impl Future<Output = Result<B>>,
-) -> Result<(A, B)> {
-    match scheduling {
-        JobScheduling::Concurrent => futures::try_join!(first, second),
-        JobScheduling::Sequential => Ok((first.await?, second.await?)),
-    }
-}
-
-/// Prove one compliance witness locally on CPU. Runs on tokio's blocking
-/// thread pool since risc0 proving is synchronous, CPU-bound work.
-async fn local_compliance_proof(witness: &ComplianceWitness) -> Result<ComplianceUnit> {
-    let witness = witness.clone();
-    tokio::task::spawn_blocking(move || {
-        arm::compliance_unit::create(&witness, LocalProofType::Succinct)
-            .map_err(|e| anyhow!("local compliance proof: {e:?}"))
-    })
-    .await
-    .context("local compliance proving task panicked")?
-}
-
-/// Prove one logic instance locally on CPU. Mirrors `queue_logic_proof`'s
-/// `(proof, journal)` return shape.
-async fn local_logic_proof<T>(proving_key: &'static [u8], instance: T) -> Result<(Vec<u8>, Vec<u8>)>
-where
-    T: Serialize + Send + 'static,
-{
-    tokio::task::spawn_blocking(move || {
-        arm::proving_system::prove(proving_key, &instance, LocalProofType::Succinct)
-            .map_err(|e| anyhow!("local logic proof: {e:?}"))
-    })
-    .await
-    .context("local logic proving task panicked")?
-}
-
-/// Aggregate a transaction's base proofs into a single Groth16 proof locally.
-async fn local_aggregate_proof(mut tx: Transaction) -> Result<Transaction> {
-    tokio::task::spawn_blocking(move || {
-        arm::transaction::aggregate(
-            &mut tx,
-            LocalProofType::Groth16,
-            JournalEncoding::Risc0Serde,
-        )
-        .map_err(|e| anyhow!("local aggregate proof: {e:?}"))?;
-        Ok(tx)
-    })
-    .await
-    .context("local aggregation task panicked")?
-}
-
-/// Prove one compliance witness via the selected `Prover`.
-async fn prove_compliance(prover: &Prover, witness: &ComplianceWitness) -> Result<ComplianceUnit> {
-    match prover {
-        Prover::Queue(client) => queue_compliance_proof(client, witness).await,
-        Prover::Local => local_compliance_proof(witness).await,
-    }
-}
-
-/// Prove one logic instance via the selected `Prover`.
-async fn prove_logic<T>(
-    prover: &Prover,
-    proving_key: &'static [u8],
-    verifying_key: &Digest,
-    instance: T,
-) -> Result<(Vec<u8>, Vec<u8>)>
-where
-    T: Serialize + Send + 'static,
-{
-    match prover {
-        Prover::Queue(client) => {
-            queue_logic_proof(client, proving_key, verifying_key, &instance).await
-        }
-        Prover::Local => local_logic_proof(proving_key, instance).await,
-    }
-}
-
-/// Aggregate a transaction's base proofs via the selected `Prover`.
-async fn aggregate_tx(prover: &Prover, tx: Transaction) -> Result<Transaction> {
-    match prover {
-        Prover::Queue(client) => queue_aggregate_proof(client, tx).await,
-        Prover::Local => local_aggregate_proof(tx).await,
+    /// The proven, delta-proved, aggregated transaction of `actions`.
+    async fn prove(&self, actions: &[ActionWitnesses]) -> Result<Transaction> {
+        let tx = match self {
+            Prover::Local(prover) => prover.prove(actions).await,
+            Prover::Risc0(prover) => prover.prove(actions).await,
+            Prover::Queue(prover) => prover.prove(actions).await,
+        }?;
+        Ok(tx.into_arm())
     }
 }
 
@@ -446,16 +200,13 @@ struct GenerateArgs {
     /// (kind_tree.json); the PA must store its root.
     #[arg(long, value_name = "PATH", default_value = KIND_TREE_PATH)]
     kind_tree: PathBuf,
-    /// Print claim digests for composition debugging.
-    #[arg(long)]
-    debug_assumptions: bool,
 }
 
 #[derive(Args)]
 struct ProverArgs {
-    /// Run the dev-mode executor instead of proving (seconds, no GPU or
-    /// container proving step), and emit a mock seal (selector 0xffffffff)
-    /// only the localnet mock verifier accepts.
+    /// Constrain the circuits natively instead of proving (seconds, no GPU
+    /// or container proving step), and emit a mock seal (selector
+    /// 0xffffffff) only the localnet mock verifier accepts.
     #[arg(long, conflicts_with = "prover")]
     mock: bool,
     /// The prover backend; defaults to queue when QUEUE_BASE_URL is set,
@@ -706,14 +457,36 @@ fn compliance_witness(resources: Vec<ResourceWitness>, rcv: Scalar) -> Complianc
     ComplianceWitness::from_parts(resources, INITIAL_ROOT, &rcv.to_bytes(), kind_paths)
 }
 
-/// Prove one action: the compliance proof plus one passthrough logic proof
-/// per resource, in the witness's resource order, the resource at `i`
-/// carrying `app_data[i]`.
-async fn prove_action(
-    prover: &Prover,
-    compliance_witness: &ComplianceWitness,
+/// The passthrough logic's witness: the logic instance itself, which the
+/// guest commits unchanged. pa-testkit's own `PassthroughLogicWitness` is
+/// private to it at the pinned revision.
+struct PassthroughLogicWitness(LogicInstance);
+
+impl LogicWitness for PassthroughLogicWitness {
+    fn verifying_key(&self) -> Digest {
+        PASSTHROUGH_LOGIC_VK
+    }
+
+    fn constrain(&self) -> Result<LogicInstance> {
+        Ok(self.0.clone())
+    }
+
+    fn witness_to_vec(&self) -> Result<Vec<u32>> {
+        risc0_zkvm::serde::to_vec(&self.0).context("serialize the passthrough witness")
+    }
+
+    fn proving_key(&self) -> Vec<u8> {
+        PASSTHROUGH_LOGIC_PK.to_vec()
+    }
+}
+
+/// One action's witnesses: its compliance witness plus one passthrough logic
+/// witness per resource, in the witness's resource order, the resource at
+/// `i` carrying `app_data[i]`.
+fn action_witnesses(
+    compliance_witness: ComplianceWitness,
     app_data: Vec<AppData>,
-) -> Result<Action> {
+) -> Result<ActionWitnesses> {
     let resources = &compliance_witness.resource_witnesses;
     if app_data.len() != resources.len() {
         bail!(
@@ -735,78 +508,31 @@ async fn prove_action(
     let action_tree_root = ActionTree::new(tags.clone())
         .root()
         .map_err(|e| anyhow!("compute action tree root: {e:?}"))?;
-    let instances = resources
+    let logic_witnesses = resources
         .iter()
         .zip(tags)
         .zip(app_data)
-        .map(|((resource, tag), app_data)| LogicInstance {
-            tag,
-            is_consumed: matches!(resource, ResourceWitness::Consumed(_)),
-            action_tree_root,
-            app_data,
-        });
-
-    let (compliance_unit, logic_verifiers) = run_job_pair(
-        prover.scheduling(),
-        async {
-            prove_compliance(prover, compliance_witness)
-                .await
-                .context("prove compliance")
-        },
-        run_jobs(
-            prover.scheduling(),
-            instances.enumerate().map(|(i, instance)| async move {
-                let (proof, instance) = prove_logic(
-                    prover,
-                    PASSTHROUGH_LOGIC_PK,
-                    &PASSTHROUGH_LOGIC_VK,
-                    instance,
-                )
-                .await
-                .with_context(|| format!("prove resource {i}'s logic"))?;
-                Ok(LogicVerifier {
-                    proof,
-                    instance,
-                    verifying_key: PASSTHROUGH_LOGIC_VK,
-                })
-            }),
-        ),
-    )
-    .await
-    .context("prove the passthrough action")?;
-    arm::action::new(compliance_unit, logic_verifiers)
-        .map_err(|e| anyhow!("build the action from its proofs: {e:?}"))
+        .map(|((resource, tag), app_data)| {
+            Box::new(PassthroughLogicWitness(LogicInstance {
+                tag,
+                is_consumed: matches!(resource, ResourceWitness::Consumed(_)),
+                action_tree_root,
+                app_data,
+            })) as Box<dyn LogicWitness>
+        })
+        .collect();
+    Ok(ActionWitnesses {
+        compliance_witness: Box::new(compliance_witness),
+        logic_witnesses,
+    })
 }
 
-/// Wrap proven actions into a balanced, delta-proved `Transaction`. The delta
-/// witness composes every action's `rcv`.
-fn assemble_transaction(actions: Vec<Action>, rcvs: &[Vec<u8>]) -> Result<Transaction> {
-    let delta_witness = arm::delta_proof::from_bytes_vec(rcvs)
-        .map_err(|e| anyhow!("build delta witness: {e:?}"))?;
-
-    let tx = Transaction::create(actions, Delta::Witness(delta_witness));
-    let balanced_tx = arm::transaction::generate_delta_proof(tx)
-        .map_err(|e| anyhow!("generate delta proof: {e:?}"))?;
-    verify_tx(&balanced_tx)?;
-    Ok(balanced_tx)
-}
-
-/// Verify a transaction's proofs and delta against the loaded kind tree.
-fn verify_tx(tx: &Transaction) -> Result<()> {
+/// Check the transaction's kind tree root against the loaded kind tree: the
+/// provers check it only against the root the compliance instances commit to.
+fn check_kind_tree(tx: &Transaction) -> Result<()> {
     let kind_tree_root = kind_tree_root().ok_or_else(|| anyhow!("kind tree not loaded"))?;
-    arm::transaction::verify(tx, kind_tree_root, JournalEncoding::Risc0Serde)
-        .map_err(|e| anyhow!("verify tx: {e:?}"))
-}
-
-/// Prove a one-action transaction (the shape every single-action fixture
-/// uses), its resource at `i` carrying `app_data[i]`.
-async fn prove_single_action_transaction(
-    prover: &Prover,
-    compliance_witness: ComplianceWitness,
-    app_data: Vec<AppData>,
-) -> Result<Transaction> {
-    let action = prove_action(prover, &compliance_witness, app_data).await?;
-    assemble_transaction(vec![action], std::slice::from_ref(&compliance_witness.rcv))
+    arm::transaction::kind_tree_root_check(tx, kind_tree_root)
+        .map_err(|e| anyhow!("check the kind tree root: {e:?}"))
 }
 
 /// Shape constants for the transfer-shape fixture, anchored to the real
@@ -844,65 +570,46 @@ fn transfer_shape_payload_blob(action_idx: usize, words: usize, salt: u32) -> Ex
     }
 }
 
-/// Generate the multi-action transfer-shape transaction: three single-unit
+/// The multi-action transfer-shape transaction's actions: three single-unit
 /// actions (the fixture's nonces 0..=2, distinct rcvs so the delta points
 /// differ, as with production's random rcvs), each created resource
 /// carrying event-emitted payload blobs. No external calls — the real
 /// transfer had none.
-async fn generate_transfer_shape_transaction(
-    prover: &Prover,
-    fixture_name: &str,
-) -> Result<Transaction> {
-    let mut witnesses = Vec::with_capacity(TRANSFER_SHAPE_ACTIONS);
-    for i in 0..TRANSFER_SHAPE_ACTIONS {
-        let (consumed_resource, nf_key, _, created_resource) =
-            deterministic_ephemeral_resource(fixture_name, i as u32)?;
+fn transfer_shape_actions(fixture_name: &str) -> Result<Vec<ActionWitnesses>> {
+    (0..TRANSFER_SHAPE_ACTIONS)
+        .map(|i| {
+            let (consumed_resource, nf_key, _, created_resource) =
+                deterministic_ephemeral_resource(fixture_name, i as u32)?;
 
-        // Distinct rcv per action: identical rcvs (with identical kinds and
-        // quantities) would collapse the actions' delta points onto one
-        // point, which is not the shape production transactions have.
-        let rcv = Scalar::from((i + 1) as u64);
-        let witness = single_action_compliance_witness(
-            consumed_resource,
-            MerklePath::empty(),
-            nf_key,
-            created_resource,
-            rcv,
-        );
+            // Distinct rcv per action: identical rcvs (with identical kinds and
+            // quantities) would collapse the actions' delta points onto one
+            // point, which is not the shape production transactions have.
+            let rcv = Scalar::from((i + 1) as u64);
+            let witness = single_action_compliance_witness(
+                consumed_resource,
+                MerklePath::empty(),
+                nf_key,
+                created_resource,
+                rcv,
+            );
 
-        let created_app_data = AppData {
-            resource_payload: vec![transfer_shape_payload_blob(
-                i,
-                TRANSFER_SHAPE_RESOURCE_PAYLOAD_WORDS,
-                1,
-            )],
-            discovery_payload: vec![transfer_shape_payload_blob(
-                i,
-                TRANSFER_SHAPE_DISCOVERY_PAYLOAD_WORDS,
-                2,
-            )],
-            ..AppData::default()
-        };
+            let created_app_data = AppData {
+                resource_payload: vec![transfer_shape_payload_blob(
+                    i,
+                    TRANSFER_SHAPE_RESOURCE_PAYLOAD_WORDS,
+                    1,
+                )],
+                discovery_payload: vec![transfer_shape_payload_blob(
+                    i,
+                    TRANSFER_SHAPE_DISCOVERY_PAYLOAD_WORDS,
+                    2,
+                )],
+                ..AppData::default()
+            };
 
-        witnesses.push((witness, created_app_data));
-    }
-
-    let actions = run_jobs(
-        prover.scheduling(),
-        witnesses.iter().map(|(witness, created_app_data)| {
-            prove_action(
-                prover,
-                witness,
-                vec![AppData::default(), created_app_data.clone()],
-            )
-        }),
-    )
-    .await?;
-    let rcvs: Vec<Vec<u8>> = witnesses
-        .into_iter()
-        .map(|(witness, _)| witness.rcv)
-        .collect();
-    assemble_transaction(actions, &rcvs)
+            action_witnesses(witness, vec![AppData::default(), created_app_data])
+        })
+        .collect()
 }
 
 /// The transfer-shape fixture must be at least as large on the wire as the
@@ -925,11 +632,12 @@ fn check_transfer_shape_wire_size(tx_b64: &str) -> Result<()> {
     Ok(())
 }
 
-async fn generate_test_transaction_with_external_payload(
-    prover: &Prover,
+/// The one action of a fixture whose consumed resource carries the external
+/// call(s) of `forwarder_mode`.
+fn external_payload_actions(
     forwarder_mode: ForwarderMode,
     fixture_name: &str,
-) -> Result<Transaction> {
+) -> Result<Vec<ActionWitnesses>> {
     let (consumed_resource, nf_key, _, created_resource) =
         deterministic_ephemeral_resource(fixture_name, 0)?;
     // The consumed resource is ephemeral, so it needs no inclusion proof.
@@ -961,22 +669,17 @@ async fn generate_test_transaction_with_external_payload(
             .push(block_time_forwarder_external_payload_blob(false));
     }
 
-    prove_single_action_transaction(
-        prover,
+    Ok(vec![action_witnesses(
         compliance_witness,
         vec![consumed_app_data, AppData::default()],
-    )
-    .await
+    )?])
 }
 
-/// A one-action transaction that consumes a zero-quantity ephemeral
+/// The action of a one-action transaction that consumes a zero-quantity ephemeral
 /// passthrough resource and creates nothing, so its settlement appends no
 /// commitment. The zero quantity keeps the action balanced with no created
 /// resource to offset it.
-async fn generate_consume_only_transaction(
-    prover: &Prover,
-    fixture_name: &str,
-) -> Result<Transaction> {
+fn consume_only_actions(fixture_name: &str) -> Result<Vec<ActionWitnesses>> {
     let (mut consumed, nf_key, _, _) = deterministic_ephemeral_resource(fixture_name, 0)?;
     consumed.quantity = 0;
     let compliance_witness = compliance_witness(
@@ -987,7 +690,10 @@ async fn generate_consume_only_transaction(
         })],
         Scalar::ONE,
     );
-    prove_single_action_transaction(prover, compliance_witness, vec![AppData::default()]).await
+    Ok(vec![action_witnesses(
+        compliance_witness,
+        vec![AppData::default()],
+    )?])
 }
 
 /// Write the error variants of `fixture` (whose transaction is `tx`) to
@@ -1171,8 +877,8 @@ fn finalize_and_write_fixture(
     out_path: &Path,
     name: String,
 ) -> Result<(Fixture, adapter::Transaction)> {
-    // The client crate's conversion: dev-mode (Fake) receipts become mock
-    // seals for the localnet mock verifier, real Groth16 receipts arm's
+    // The client crate's conversion: the local prover's mock receipts become
+    // mock seals for the localnet mock verifier, real Groth16 receipts arm's
     // seal.
     let settled = timed_phase("convert", || {
         adapter::Transaction::try_from(tx).map_err(|e| anyhow!("convert the transaction: {e}"))
@@ -1267,16 +973,15 @@ fn build_historical_root_consumer_witness(
     ))
 }
 
-/// The historical-root consumer: spends the resource the committer fixture
+/// The historical-root consumer's action: spends the resource the committer fixture
 /// `committer_name` created, the last of `leaves` (the tree settled before
 /// the consumer), through its Merkle path. The root that path reconstructs is
 /// a real historical root, never the initial one, so settlement must find
 /// its marker.
-async fn generate_historical_root_consumer_transaction(
-    prover: &Prover,
+fn historical_root_consumer_actions(
     committer_name: &str,
     leaves: &[Digest],
-) -> Result<Transaction> {
+) -> Result<Vec<ActionWitnesses>> {
     let (_, committed_resource, committer_nf_key) =
         build_historical_root_committer_witness(committer_name)?;
     let committed_cm = committed_resource.commitment();
@@ -1298,7 +1003,10 @@ async fn generate_historical_root_consumer_transaction(
     );
     let witness =
         build_historical_root_consumer_witness(committed_resource, committer_nf_key, merkle_path)?;
-    prove_single_action_transaction(prover, witness, vec![AppData::default(); 2]).await
+    Ok(vec![action_witnesses(
+        witness,
+        vec![AppData::default(); 2],
+    )?])
 }
 
 fn fmt_duration(d: Duration) -> String {
@@ -1368,45 +1076,37 @@ fn dump_fixture(input: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Enter mock mode (no-op unless `mock`): proofs run through the local
-/// dev-mode executor (guests execute, nothing is proven), and
-/// `finalize_and_write_fixture` turns the resulting Fake aggregation receipt
-/// into a mock seal. RISC0_DEV_MODE is a runtime env var read by risc0 at
-/// proving time; setting it here keeps the flag self-contained instead of
-/// depending on ambient environment state.
-fn apply_mock_mode(&ProverArgs { mock, prover }: &ProverArgs) -> Option<ProverChoice> {
-    if !mock {
-        return prover;
+/// Resolve the `Prover` to use: `--mock` is the local mock prover; an
+/// explicit `--prover` wins otherwise; with neither, the queue when
+/// `QUEUE_BASE_URL` is set, risc0 in-process otherwise (so fixture-gen works
+/// out of the box with no queue credentials). Logs the resolved prover.
+fn resolve_prover(&ProverArgs { mock, prover }: &ProverArgs) -> Result<Prover> {
+    if mock {
+        eprintln!("mode: mock (natively constrained, mock seal, selector 0xffffffff)");
+        return Ok(Prover::Local(LocalProver::new(JOURNAL_ENCODING)));
     }
-    env::set_var("RISC0_DEV_MODE", "1");
-    eprintln!("mode: mock (dev-mode receipts -> mock seal, selector 0xffffffff)");
-    Some(ProverChoice::Local)
-}
-
-/// Resolve the `Prover` to use: an explicit `--prover` wins; otherwise default
-/// to `Queue` when `QUEUE_BASE_URL` is set (preserving today's behavior when a
-/// queue is configured), `Local` otherwise (so fixture-gen works out of the
-/// box with no queue credentials). Logs the resolved prover.
-fn resolve_prover(choice: Option<ProverChoice>) -> Result<Prover> {
-    let choice = choice.unwrap_or_else(|| {
+    let choice = prover.unwrap_or_else(|| {
         if env::var("QUEUE_BASE_URL").is_ok() {
             ProverChoice::Queue
         } else {
             ProverChoice::Local
         }
     });
-    let prover = match choice {
-        ProverChoice::Local => Prover::Local,
-        ProverChoice::Queue => Prover::Queue(build_queue_client()?),
-    };
-    match &prover {
-        Prover::Local => eprintln!("prover: local (CPU risc0 prover)"),
-        Prover::Queue(_) => eprintln!(
-            "prover: queue ({})",
-            env::var("QUEUE_BASE_URL").unwrap_or_default()
-        ),
-    }
-    Ok(prover)
+    Ok(match choice {
+        ProverChoice::Local => {
+            eprintln!("prover: local (CPU risc0 prover)");
+            Prover::Risc0(Risc0Prover::new(JOURNAL_ENCODING))
+        }
+        ProverChoice::Queue => {
+            let base_url = env::var("QUEUE_BASE_URL")
+                .map_err(|_| anyhow!("QUEUE_BASE_URL must be set (workers queue endpoint)"))?;
+            let auth_token = env::var("QUEUE_AUTH_TOKEN").map_err(|_| {
+                anyhow!("QUEUE_AUTH_TOKEN must be set (workers queue bearer token)")
+            })?;
+            eprintln!("prover: queue ({base_url})");
+            Prover::Queue(QueueProver::new(&base_url, &auth_token, JOURNAL_ENCODING)?)
+        }
+    })
 }
 
 /// Load the kind tree every proving and verification path checks witness
@@ -1453,12 +1153,11 @@ async fn generate_fixture(shape: ShapeCommand) -> Result<()> {
         prover,
         error_variants,
         kind_tree,
-        debug_assumptions,
     } = generate;
     load_kind_tree(kind_tree)?;
     let total_start = Instant::now();
 
-    let prover = resolve_prover(apply_mock_mode(prover))?;
+    let prover = resolve_prover(prover)?;
 
     eprintln!("fixture output: {}", out_path.display());
     eprintln!("mode: aggregated (batch Groth16)");
@@ -1492,87 +1191,59 @@ async fn generate_fixture(shape: ShapeCommand) -> Result<()> {
         eprintln!("error variants output dir: {}", dir.display());
     }
 
-    eprintln!("phase: generate_test_transaction");
-    let gen_start = Instant::now();
+    eprintln!("phase: build_witnesses");
     let name = fixture_name(out_path, salt.as_deref())?;
     let name = name.as_str();
-    let single_action = |mode| generate_test_transaction_with_external_payload(&prover, mode, name);
-    let mut tx = match &shape {
+    let single_action = |mode| external_payload_actions(mode, name);
+    let actions = match &shape {
         ShapeCommand::Batch {
             multi_external_call,
             ..
-        } => {
-            single_action(ForwarderMode::BlockTimeForwarder {
-                output_mismatch: false,
-                multi_external_call: *multi_external_call,
-            })
-            .await?
-        }
-        ShapeCommand::OutputMismatch { .. } => {
-            single_action(ForwarderMode::BlockTimeForwarder {
-                output_mismatch: true,
-                multi_external_call: false,
-            })
-            .await?
-        }
+        } => single_action(ForwarderMode::BlockTimeForwarder {
+            output_mismatch: false,
+            multi_external_call: *multi_external_call,
+        })?,
+        ShapeCommand::OutputMismatch { .. } => single_action(ForwarderMode::BlockTimeForwarder {
+            output_mismatch: true,
+            multi_external_call: false,
+        })?,
         ShapeCommand::ForwarderFail { .. } => {
-            single_action(ForwarderMode::TestForwarder(MODE_FAIL)).await?
+            single_action(ForwarderMode::TestForwarder(MODE_FAIL))?
         }
         ShapeCommand::ForwarderSilent { .. } => {
-            single_action(ForwarderMode::TestForwarder(MODE_SILENT)).await?
+            single_action(ForwarderMode::TestForwarder(MODE_SILENT))?
         }
         ShapeCommand::ForwarderEmptyOutput { .. } => {
-            single_action(ForwarderMode::TestForwarder(MODE_EMPTY)).await?
+            single_action(ForwarderMode::TestForwarder(MODE_EMPTY))?
         }
-        ShapeCommand::ConsumeOnly { .. } => {
-            generate_consume_only_transaction(&prover, name).await?
-        }
-        ShapeCommand::TransferShape { .. } => {
-            generate_transfer_shape_transaction(&prover, name).await?
-        }
+        ShapeCommand::ConsumeOnly { .. } => consume_only_actions(name)?,
+        ShapeCommand::TransferShape { .. } => transfer_shape_actions(name)?,
         ShapeCommand::HistoricalRootCommitter { .. } => {
             let (witness, _, _) = build_historical_root_committer_witness(name)?;
-            prove_single_action_transaction(&prover, witness, vec![AppData::default(); 2]).await?
+            vec![action_witnesses(witness, vec![AppData::default(); 2])?]
         }
-        ShapeCommand::HistoricalRootConsumer { committer, .. } => {
-            generate_historical_root_consumer_transaction(
-                &prover,
-                &read_fixture_name(committer)?,
-                &settled_resources(&load_fixture_tx(committer)?)
-                    .created
-                    .into_iter()
-                    .map(Digest::from_bytes)
-                    .collect::<Vec<_>>(),
-            )
-            .await?
-        }
+        ShapeCommand::HistoricalRootConsumer { committer, .. } => historical_root_consumer_actions(
+            &read_fixture_name(committer)?,
+            &settled_resources(&load_fixture_tx(committer)?)
+                .created
+                .into_iter()
+                .map(Digest::from_bytes)
+                .collect::<Vec<_>>(),
+        )?,
     };
-    eprintln!(
-        "phase done: generate_test_transaction ({})",
-        fmt_duration(gen_start.elapsed())
-    );
 
-    if *debug_assumptions {
-        timed_phase(
-            "debug_assumptions (claim digests must match env::verify calls)",
-            || debug_batch_assumptions(&tx),
-        )?;
-    }
-
-    eprintln!("phase: aggregate_with_strategy(batch, groth16) (this is the expensive step)");
-    let agg_start = Instant::now();
-    tx = aggregate_tx(&prover, tx)
+    eprintln!("phase: prove (batch Groth16 aggregation; the expensive step)");
+    let prove_start = Instant::now();
+    let tx = prover
+        .prove(&actions)
         .await
-        .context("aggregate tx (batch, groth16)")?;
+        .context("prove the transaction")?;
     eprintln!(
-        "phase done: aggregate_with_strategy(batch, groth16) ({})",
-        fmt_duration(agg_start.elapsed())
+        "phase done: prove ({})",
+        fmt_duration(prove_start.elapsed())
     );
 
-    timed_phase("verify_aggregation", || {
-        arm::transaction::verify_aggregation(&tx, JournalEncoding::Risc0Serde)
-            .map_err(|e| anyhow!("verify aggregated proof: {e:?}"))
-    })?;
+    timed_phase("check_kind_tree", || check_kind_tree(&tx))?;
 
     let (fixture, settled) = finalize_and_write_fixture(&tx, out_path, name.to_string())?;
 
@@ -1594,80 +1265,11 @@ async fn generate_fixture(shape: ShapeCommand) -> Result<()> {
     Ok(())
 }
 
-fn compute_expected_claim_digest(journal: &[u8], vk: &Digest) -> risc0_zkvm::sha::Digest {
-    let words = arm::utils::bytes_to_words(journal);
-    let padded_bytes = arm::utils::words_to_bytes(&words);
-    let journal_digest = *risc0_zkvm::sha::Impl::hash_bytes(padded_bytes);
-    let expected_claim = ReceiptClaim::ok(*vk, MaybePruned::Pruned(journal_digest));
-    expected_claim.digest()
-}
-
-fn debug_batch_assumptions(tx: &Transaction) -> Result<()> {
-    // The batch aggregation guest calls:
-    // - env::verify(COMPLIANCE_VK, &ci_words)
-    // - env::verify(logic_vk_i, &logic_instance_words_i)
-    //
-    // If any of these claim digests don't match the receipts provided via ExecutorEnv::add_assumption,
-    // proving will fail with "no receipt found to resolve assumption".
-
-    // Print a small header so the important line can be grepped.
-    eprintln!("debug_assumptions: start");
-
-    let compliance_receipts = arm::transaction::get_compliance_inner_receipts(tx)
-        .map_err(|e| anyhow!("decode compliance receipts: {e:?}"))?;
-    let compliance_journals = arm::transaction::get_compliance_instances(tx);
-    for (idx, (inner, journal)) in compliance_receipts
-        .into_iter()
-        .zip(compliance_journals)
-        .enumerate()
-    {
-        let receipt = Receipt::new(inner, journal.clone());
-        let receipt_claim_digest = receipt.claim().context("read compliance claim")?.digest();
-        let expected_claim_digest = compute_expected_claim_digest(&journal, &COMPLIANCE_VK);
-        eprintln!(
-            "debug_assumptions: compliance[{idx}] receipt_claim_digest={} expected_claim_digest={}",
-            receipt_claim_digest, expected_claim_digest
-        );
-    }
-
-    let logic_verifiers = arm::transaction::get_logic_verifiers(tx)
-        .map_err(|e| anyhow!("reconstruct logic verifiers: {e:?}"))?;
-    for (idx, verifier) in logic_verifiers.iter().enumerate() {
-        let inner: InnerReceipt =
-            bincode::deserialize(&verifier.proof).context("decode logic InnerReceipt")?;
-        let receipt = Receipt::new(inner, verifier.instance.clone());
-        let receipt_claim_digest = receipt.claim().context("read logic claim")?.digest();
-        let expected_claim_digest =
-            compute_expected_claim_digest(&verifier.instance, &verifier.verifying_key);
-        eprintln!(
-            "debug_assumptions: logic[{idx}] instance_len={} (mod4={}) receipt_claim_digest={} expected_claim_digest={}",
-            verifier.instance.len(),
-            verifier.instance.len() % 4,
-            receipt_claim_digest,
-            expected_claim_digest
-        );
-    }
-
-    eprintln!("debug_assumptions: end");
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arm::compliance::ComplianceInstance;
-    use arm::resource::ComplianceResourceInstance;
-    use risc0_zkvm::ProverOpts;
-
-    /// The tests that prove run `Prover::Local`, which proves for real unless
-    /// the environment enables risc0's dev mode; real proving in parallel
-    /// tests exhausts the machine's memory.
-    fn require_dev_mode() {
-        assert!(
-            ProverOpts::default().dev_mode(),
-            "the proving tests need RISC0_DEV_MODE=1, or they prove for real; run them through ./scripts/ops.sh fixture-gen-test"
-        );
-    }
+    use arm::aggregation_instance::{ActionAggregated, AggregationResourceInstance};
+    use arm::transaction::Delta;
 
     fn init_test_kind_tree() {
         init_kind_tree_from_file(Path::new(KIND_TREE_PATH)).expect("load committed kind tree");
@@ -1677,20 +1279,6 @@ mod tests {
         (0..n)
             .map(|i| Digest::from_bytes([i as u8 + 1; 32]))
             .collect()
-    }
-
-    /// The queue's worker decodes the aggregation journal as the job names
-    /// it; a job naming none is decoded as ABI, which the Solana journal fails.
-    #[test]
-    fn the_queue_aggregation_job_names_the_solana_journal_encoding() {
-        let json = serde_json::to_value(aggregation_job(vec![1])).expect("the job serializes");
-        println!("the job the queue receives: {}", json["journal_encoding"]);
-        assert_eq!(json["journal_encoding"], "Risc0Serde");
-        assert_eq!(
-            json["compliance_vk"],
-            serde_json::json!(COMPLIANCE_VK.as_bytes())
-        );
-        assert_eq!(AggregationJob::KIND, "gpu_aggregation_proof");
     }
 
     /// Every leaf's path reconstructs the root the adapter's own `push` and
@@ -1721,80 +1309,6 @@ mod tests {
             fixture_nullifier(&fixture_name(path, Some("run2")).unwrap(), 0),
             "two salted runs must not share a nullifier"
         );
-    }
-
-    /// Tracks how many mock proving jobs are in flight, and the most ever.
-    #[derive(Default)]
-    struct InFlight {
-        now: std::cell::Cell<usize>,
-        max: std::cell::Cell<usize>,
-    }
-
-    /// A mock proving job returning `id`: it enters, yields `yields` times
-    /// (so jobs given more yields finish later), and leaves.
-    async fn mock_job(in_flight: &InFlight, id: usize, yields: usize) -> Result<usize> {
-        in_flight.now.set(in_flight.now.get() + 1);
-        in_flight
-            .max
-            .set(in_flight.max.get().max(in_flight.now.get()));
-        for _ in 0..yields {
-            tokio::task::yield_now().await;
-        }
-        in_flight.now.set(in_flight.now.get() - 1);
-        Ok(id)
-    }
-
-    /// Queue jobs are all in flight together, and their results come back in
-    /// input order even though the later jobs finish first.
-    #[tokio::test]
-    async fn concurrent_jobs_overlap_and_keep_input_order() {
-        let in_flight = InFlight::default();
-        let jobs = (0..3).map(|id| mock_job(&in_flight, id, 3 - id));
-        let results = run_jobs(JobScheduling::Concurrent, jobs).await.unwrap();
-        assert_eq!(results, vec![0, 1, 2], "results must keep input order");
-        assert_eq!(in_flight.max.get(), 3, "all three jobs must run at once");
-
-        let in_flight = InFlight::default();
-        let pair = run_job_pair(
-            JobScheduling::Concurrent,
-            mock_job(&in_flight, 0, 2),
-            mock_job(&in_flight, 1, 1),
-        )
-        .await
-        .unwrap();
-        assert_eq!(pair, (0, 1), "the pair must keep input order");
-        assert_eq!(in_flight.max.get(), 2, "both jobs must run at once");
-    }
-
-    /// Local jobs run strictly one at a time, in input order.
-    #[tokio::test]
-    async fn sequential_jobs_never_overlap() {
-        let in_flight = InFlight::default();
-        let jobs = (0..3).map(|id| mock_job(&in_flight, id, 3 - id));
-        let results = run_jobs(JobScheduling::Sequential, jobs).await.unwrap();
-        assert_eq!(results, vec![0, 1, 2], "results must keep input order");
-        assert_eq!(in_flight.max.get(), 1, "only one job may run at a time");
-
-        let in_flight = InFlight::default();
-        let pair = run_job_pair(
-            JobScheduling::Sequential,
-            mock_job(&in_flight, 0, 2),
-            mock_job(&in_flight, 1, 1),
-        )
-        .await
-        .unwrap();
-        assert_eq!(pair, (0, 1), "the pair must keep input order");
-        assert_eq!(in_flight.max.get(), 1, "only one job may run at a time");
-    }
-
-    /// The local prover schedules sequentially: proving in parallel on one
-    /// machine exhausts it.
-    #[test]
-    fn local_prover_schedules_sequentially() {
-        assert!(matches!(
-            Prover::Local.scheduling(),
-            JobScheduling::Sequential
-        ));
     }
 
     /// Each fixture shape is its own subcommand, and options that belong to
@@ -1908,26 +1422,9 @@ mod tests {
         );
     }
 
-    /// `ComplianceUnit::instance` is journal bytes on the wire — parse,
-    /// mutate (via `f`), and re-encode in one place.
-    fn mutate_compliance_instance<R>(
-        cu: &mut ComplianceUnit,
-        f: impl FnOnce(&mut ComplianceInstance) -> R,
-    ) -> Result<R> {
-        let mut inst: ComplianceInstance =
-            arm::proving_system::journal_to_instance(&cu.instance)
-                .map_err(|e| anyhow!("parse compliance instance: {e:?}"))?;
-        let r = f(&mut inst);
-        cu.instance = arm::proving_system::instance_to_journal(&inst)
-            .map_err(|e| anyhow!("re-encode mutated compliance instance: {e:?}"))?;
-        Ok(r)
-    }
-
-    /// Helper: build a minimal valid transaction with a real delta proof,
-    /// unaggregated: one passthrough action over ephemeral resources, proven
-    /// as the fixtures are.
-    async fn build_valid_tx_with_delta_proof(fixture_name: &str) -> Transaction {
-        require_dev_mode();
+    /// A transaction proven as `--mock` proves fixtures: one passthrough
+    /// action over ephemeral resources.
+    async fn prove_mock_tx(fixture_name: &str) -> Transaction {
         init_test_kind_tree();
         let (consumed, nf_key, _, created) =
             deterministic_ephemeral_resource(fixture_name, 0).unwrap();
@@ -1938,58 +1435,86 @@ mod tests {
             created,
             Scalar::ONE,
         );
-        prove_single_action_transaction(&Prover::Local, witness, vec![AppData::default(); 2])
+        Prover::Local(LocalProver::new(JOURNAL_ENCODING))
+            .prove(&[action_witnesses(witness, vec![AppData::default(); 2]).unwrap()])
             .await
             .unwrap()
     }
 
-    /// A valid transaction must pass delta verification via the k256 path.
-    #[tokio::test]
-    async fn valid_tx_passes_delta_verification() {
-        let tx = build_valid_tx_with_delta_proof("valid_tx").await;
-        verify_tx(&tx).unwrap();
+    /// Verify the transaction's delta proof against its aggregation instance.
+    fn verify_delta(tx: &Transaction) -> Result<()> {
+        let Delta::Proof(proof) = &tx.delta_proof else {
+            bail!("the transaction carries its delta witness, not a proof");
+        };
+        let instance =
+            arm::transaction::delta(tx).map_err(|e| anyhow!("compute delta instance: {e:?}"))?;
+        arm::delta_proof::verify(proof, &instance).map_err(|e| anyhow!("verify delta proof: {e:?}"))
     }
 
-    /// Swapping the nullifier and commitment tags in the delta message
-    /// must invalidate the delta proof signature.
+    /// Set the action's tree root to the root of its tags, as the
+    /// aggregation circuit computes it: an aggregated transaction's delta
+    /// message is its actions' tree roots.
+    fn recompute_action_tree_root(action: &mut ActionAggregated) {
+        action.action_tree_root =
+            ActionTree::new(action.resource_instances.iter().map(|r| r.tag()).collect())
+                .root()
+                .unwrap();
+    }
+
+    fn first_action(tx: &mut Transaction) -> &mut ActionAggregated {
+        &mut tx
+            .aggregation
+            .as_mut()
+            .expect("the transaction is aggregated")
+            .instance
+            .actions[0]
+    }
+
+    /// A mock-proven fixture transaction passes delta verification and the
+    /// kind tree check, and converts to the adapter's transaction under the
+    /// mock verifier's selector.
+    #[tokio::test]
+    async fn valid_tx_passes_delta_verification() {
+        let tx = prove_mock_tx("valid_tx").await;
+        verify_delta(&tx).unwrap();
+        check_kind_tree(&tx).unwrap();
+        let settled = adapter::Transaction::try_from(&tx).unwrap();
+        let (proof_type, selector) = seal_label(&settled).unwrap();
+        println!("mock fixture label: {proof_type} {selector}");
+        assert_eq!((proof_type, selector.as_str()), ("mock", "0xffffffff"));
+    }
+
+    /// Swapping the nullifier and commitment tags changes the action tree
+    /// root the delta message is made of, which must invalidate the delta
+    /// proof signature.
     #[tokio::test]
     async fn swapped_tags_invalidate_delta_proof() {
-        let tx = build_valid_tx_with_delta_proof("swapped_tags").await;
-        verify_tx(&tx).unwrap();
+        let mut tx = prove_mock_tx("swapped_tags").await;
+        verify_delta(&tx).unwrap();
 
-        // Swap nullifier and commitment in the compliance instance. This
-        // changes the action tree root and therefore the delta message,
-        // invalidating the signature over the original message hash.
-        let mut swapped = tx.clone();
-        let actions = swapped.actions.as_mut().unwrap();
-        mutate_compliance_instance(&mut actions[0].compliance_unit, |inst| {
-            let [ComplianceResourceInstance::Consumed { nullifier, .. }, ComplianceResourceInstance::Created { commitment, .. }] =
-                &mut inst.resource_instances[..]
-            else {
-                panic!("the action is not one consumed, then one created resource");
-            };
-            std::mem::swap(nullifier, commitment);
-        })
-        .unwrap();
+        let [AggregationResourceInstance::Consumed { nullifier, .. }, AggregationResourceInstance::Created { commitment, .. }] =
+            &mut first_action(&mut tx).resource_instances[..]
+        else {
+            panic!("the action is not one consumed, then one created resource");
+        };
+        std::mem::swap(nullifier, commitment);
+        recompute_action_tree_root(first_action(&mut tx));
 
-        let result = verify_tx(&swapped);
+        let result = verify_delta(&tx);
+        println!("swapped nf/cm: {result:?}");
         assert!(result.is_err(), "swapped nf/cm must invalidate delta proof");
     }
 
     /// Mutating a single delta coordinate must invalidate the delta proof.
     #[tokio::test]
     async fn mutated_delta_x_invalidates_proof() {
-        let mut tx = build_valid_tx_with_delta_proof("mutated_delta_x").await;
-        verify_tx(&tx).unwrap();
+        let mut tx = prove_mock_tx("mutated_delta_x").await;
+        verify_delta(&tx).unwrap();
 
-        // Flip a word in delta_x
-        let actions = tx.actions.as_mut().unwrap();
-        mutate_compliance_instance(&mut actions[0].compliance_unit, |inst| {
-            inst.delta_x[0] ^= 0xFFFFFFFF;
-        })
-        .unwrap();
+        first_action(&mut tx).delta_x[0] ^= 0xFFFFFFFF;
 
-        let result = verify_tx(&tx);
+        let result = verify_delta(&tx);
+        println!("mutated delta_x: {result:?}");
         assert!(
             result.is_err(),
             "mutated delta_x must invalidate delta proof"
@@ -1999,22 +1524,19 @@ mod tests {
     /// Mutating a nullifier must invalidate the delta proof (changes the message hash).
     #[tokio::test]
     async fn mutated_nullifier_invalidates_delta_proof() {
-        let mut tx = build_valid_tx_with_delta_proof("mutated_nullifier").await;
-        verify_tx(&tx).unwrap();
+        let mut tx = prove_mock_tx("mutated_nullifier").await;
+        verify_delta(&tx).unwrap();
 
-        // Corrupt the nullifier
-        let actions = tx.actions.as_mut().unwrap();
-        mutate_compliance_instance(&mut actions[0].compliance_unit, |inst| {
-            let Some(ComplianceResourceInstance::Consumed { nullifier, .. }) =
-                inst.resource_instances.first_mut()
-            else {
-                panic!("the action's first resource is not consumed");
-            };
-            *nullifier = Digest::from_bytes([0xFF; 32]);
-        })
-        .unwrap();
+        let Some(AggregationResourceInstance::Consumed { nullifier, .. }) =
+            first_action(&mut tx).resource_instances.first_mut()
+        else {
+            panic!("the action's first resource is not consumed");
+        };
+        *nullifier = Digest::from_bytes([0xFF; 32]);
+        recompute_action_tree_root(first_action(&mut tx));
 
-        let result = verify_tx(&tx);
+        let result = verify_delta(&tx);
+        println!("mutated nullifier: {result:?}");
         assert!(
             result.is_err(),
             "mutated nullifier must invalidate delta proof"

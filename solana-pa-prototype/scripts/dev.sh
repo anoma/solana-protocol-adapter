@@ -246,7 +246,7 @@ PYEOF
     echo "               Regenerate the complete fixture set for one proof mode"
     echo "               (sequential; real mode is hours of CPU proving)"
     echo "  fixture-gen-lint fixture-gen's format check and clippy"
-    echo "  fixture-gen-test fixture-gen's tests (risc0 dev mode: nothing is proven)"
+    echo "  fixture-gen-test fixture-gen's tests (mock proving: nothing is proven)"
     echo "  harness-programs [--check]"
     echo "               Write the integration-test harness's program binaries (the"
     echo "               deterministic builds); --check fails when they are not"
