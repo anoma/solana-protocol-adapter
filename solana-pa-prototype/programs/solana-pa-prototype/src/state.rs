@@ -1,7 +1,9 @@
 //! On-chain account definitions.
 //! Named "state" to avoid conflict with Anchor's internal "accounts" module.
 
-use crate::merkle::{EMPTY_TREE_ROOT_INITIAL, INITIAL_TREE_DEPTH, MAX_TREE_DEPTH};
+use crate::merkle::{
+    EMPTY_TREE_ROOT_INITIAL, INITIAL_TREE_DEPTH, MAX_TREE_DEPTH, PADDING_LEAF_BYTES,
+};
 use anchor_lang::prelude::*;
 use arm_core::Digest;
 
@@ -15,8 +17,7 @@ pub const SCHEMA_VERSION: u8 = 5;
 /// pa-evm's `EMPTY_KIND_TREE_ROOT`. A Merkle tree without entries has its
 /// padding leaf as its root, `sha256("EMPTY")`.
 #[constant]
-pub const EMPTY_KIND_TREE_ROOT: [u8; 32] =
-    hex_literal::hex!("cc1d2f838445db7aec431df9ee8a871f40e7aa5e064fc056633ef8c60fab7b06");
+pub const EMPTY_KIND_TREE_ROOT: [u8; 32] = PADDING_LEAF_BYTES;
 
 /// Protocol Adapter state — commitment tree frontier with variable depth (0-33).
 /// Nullifiers and historical roots are stored as separate PDA marker accounts.
