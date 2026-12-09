@@ -8,7 +8,7 @@
 import { LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { assert } from "chai";
 import { localCloseAllMarkers, localCloseMarkersBatch } from "../utils/localOnly";
-import { assertFails, confirmedTransaction } from "../utils/helpers";
+import { assertFails, confirmedTransaction, lamportsOf } from "../utils/helpers";
 import { provider, program, paState, ensurePaused, useAdapterSuite } from "../utils/adapterSuite";
 
 // ── Close instruction tests ──────────────────────────────────────────────
@@ -47,7 +47,7 @@ describe("protocol-adapter (Close instructions)", () => {
         })
       ).length;
       assert.isAbove(markersBefore, 0, "the deployment's settlements leave markers to close");
-      const balanceBefore = await provider.connection.getBalance(provider.wallet.publicKey);
+      const balanceBefore = await lamportsOf(provider.connection, provider.wallet.publicKey);
 
       const { markers, signatures } = await localCloseAllMarkers(program, provider.wallet.publicKey);
       assert.equal(markers.length, markersBefore, "every marker is closed");
@@ -59,7 +59,7 @@ describe("protocol-adapter (Close instructions)", () => {
       assert.equal(markersAfter.length, 0, "All markers should be closed");
 
       // The wallet receives every marker's rent and pays the closes' fees.
-      const balanceAfter = await provider.connection.getBalance(provider.wallet.publicKey);
+      const balanceAfter = await lamportsOf(provider.connection, provider.wallet.publicKey);
       const rent = markers.reduce((sum, { account }) => sum + account.lamports, 0);
       const fees = (await Promise.all(signatures.map((sig) => confirmedTransaction(provider.connection, sig)))).reduce(
         (sum, tx) => sum + tx.meta!.fee,
@@ -68,7 +68,11 @@ describe("protocol-adapter (Close instructions)", () => {
       console.log(
         `    Closed ${markersBefore} markers: ${rent / LAMPORTS_PER_SOL} SOL of rent, ${fees} lamports of fees`,
       );
-      assert.equal(balanceAfter - balanceBefore, rent - fees, "the wallet receives the markers' rent, less the fees");
+      assert.equal(
+        balanceAfter - balanceBefore,
+        BigInt(rent - fees),
+        "the wallet receives the markers' rent, less the fees",
+      );
     });
 
     it("close_markers_batch rejects non-authority", async () => {
