@@ -326,7 +326,10 @@ struct Fixture {
     /// Format: "0x" + 4-byte hex (e.g., "0x73c457ba").
     selector: String,
     tx_b64: String,
-    tx_tampered_b64: String,
+    /// The transaction with one resource's tag changed, its structure kept.
+    /// Error variants, broken already, carry none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tx_tampered_b64: Option<String>,
     consumed_nullifiers_b64: Vec<String>,
     /// Created commitments in instance order — the leaves settlement appends.
     /// Clients derive the produced-root marker address from these plus the
@@ -987,35 +990,39 @@ async fn generate_consume_only_transaction(
     prove_single_action_transaction(prover, compliance_witness, vec![AppData::default()]).await
 }
 
-fn generate_error_variant_fixtures(
+/// Write the error variants of `fixture` (whose transaction is `tx`) to
+/// `out_dir`, each labeled as `fixture` is.
+fn write_error_variant_fixtures(
     tx: &adapter::Transaction,
-    name: &str,
-    selector: &str,
-    proof_type: &'static str,
-    nullifiers_b64: &[String],
+    fixture: &Fixture,
     out_dir: &Path,
 ) -> Result<()> {
     fs::create_dir_all(out_dir)
         .with_context(|| format!("create error variants dir {}", out_dir.display()))?;
-
-    let write_variant = |file_name: &str, variant_tx: &adapter::Transaction| -> Result<()> {
-        let fixture = Fixture {
-            name: name.to_owned(),
-            format: FIXTURE_FORMAT,
-            aggregation_strategy: "batch",
-            aggregation_proof_type: proof_type,
-            selector: selector.to_owned(),
-            tx_b64: BASE64.encode(encoded(variant_tx)),
-            tx_tampered_b64: String::new(),
-            consumed_nullifiers_b64: nullifiers_b64.to_vec(),
-            created_commitments_b64: Vec::new(),
-            historical_roots_b64: Vec::new(),
-        };
-
+    for (file_name, variant) in error_variant_fixtures(tx, fixture)? {
         let out_path = out_dir.join(file_name);
-        fs::write(&out_path, serde_json::to_vec_pretty(&fixture)?)
+        fs::write(&out_path, serde_json::to_vec_pretty(&variant)?)
             .with_context(|| format!("write error variant fixture to {}", out_path.display()))?;
-        Ok(())
+    }
+    Ok(())
+}
+
+/// The error variants of `fixture` (whose transaction is `tx`), each named by
+/// its file: `tx` with one part broken, labeled as `fixture` is.
+fn error_variant_fixtures(
+    tx: &adapter::Transaction,
+    fixture: &Fixture,
+) -> Result<Vec<(&'static str, Fixture)>> {
+    let mut variants = Vec::new();
+    let mut push = |file_name, variant_tx: &adapter::Transaction| {
+        let variant = Fixture::new(
+            fixture.name.clone(),
+            fixture.aggregation_proof_type,
+            fixture.selector.clone(),
+            variant_tx,
+            None,
+        );
+        variants.push((file_name, variant));
     };
 
     {
@@ -1026,7 +1033,7 @@ fn generate_error_variant_fixtures(
             .and_then(|a| a.resources.iter_mut().find(|r| r.consumed))
             .ok_or_else(|| anyhow!("the first action consumes no resource"))?
             .commitment_tree_root = [1u8; 32];
-        write_variant("wrong_root.json", &wrong_root)?;
+        push("wrong_root.json", &wrong_root);
     }
 
     {
@@ -1034,7 +1041,7 @@ fn generate_error_variant_fixtures(
         // a selector.
         let mut short_proof = tx.clone();
         short_proof.aggregation_proof.truncate(3);
-        write_variant("short_proof.json", &short_proof)?;
+        push("short_proof.json", &short_proof);
     }
 
     {
@@ -1042,7 +1049,7 @@ fn generate_error_variant_fixtures(
         // followed by bytes that do not decode as a seal.
         let mut garbage = tx.clone();
         garbage.aggregation_proof = [seal_selector(tx)?.to_vec(), vec![0xDE; 60]].concat();
-        write_variant("garbage_proof.json", &garbage)?;
+        push("garbage_proof.json", &garbage);
     }
 
     {
@@ -1056,7 +1063,7 @@ fn generate_error_variant_fixtures(
             .context("aggregation proof shorter than a selector")?
             .iter_mut()
             .for_each(|byte| *byte = !*byte);
-        write_variant("wrong_selector.json", &wrong_selector)?;
+        push("wrong_selector.json", &wrong_selector);
     }
 
     {
@@ -1070,13 +1077,13 @@ fn generate_error_variant_fixtures(
         seal.proof.pi_c[0] ^= 0xff;
         corrupt_seal.aggregation_proof =
             borsh::to_vec(&seal).context("serialize corrupted Seal")?;
-        write_variant("corrupt_seal.json", &corrupt_seal)?;
+        push("corrupt_seal.json", &corrupt_seal);
     }
 
     {
         let mut zero_action = tx.clone();
         zero_action.actions = Vec::new();
-        write_variant("zero_action.json", &zero_action)?;
+        push("zero_action.json", &zero_action);
     }
 
     {
@@ -1085,7 +1092,7 @@ fn generate_error_variant_fixtures(
         // verifies the proof.
         let mut foreign_kind_tree = tx.clone();
         foreign_kind_tree.kind_tree_root = [0x4b; 32];
-        write_variant("foreign_kind_tree.json", &foreign_kind_tree)?;
+        push("foreign_kind_tree.json", &foreign_kind_tree);
     }
 
     {
@@ -1094,62 +1101,65 @@ fn generate_error_variant_fixtures(
         // ECDSAInvalidSignatureLength.
         let mut witness_delta = tx.clone();
         witness_delta.delta_proof = Scalar::ONE.to_bytes().to_vec();
-        write_variant("witness_delta.json", &witness_delta)?;
+        push("witness_delta.json", &witness_delta);
     }
 
-    Ok(())
+    Ok(variants)
 }
 
-/// Fields every fixture derives from its transaction: the adapter's
-/// transaction and a tampered clone (base64 of their Borsh encodings), the
-/// consumed nullifiers, created commitments and historical roots (base64),
-/// and the seal's selector.
-struct DerivedFixtureFields {
-    tx_b64: String,
-    tx_tampered_b64: String,
-    consumed_nullifiers_b64: Vec<String>,
-    created_commitments_b64: Vec<String>,
-    historical_roots_b64: Vec<String>,
-    selector: String,
+impl Fixture {
+    /// The fixture of `tx` (and of `tampered`, its tag-tampered clone, when
+    /// given): their Borsh encodings and the nullifiers, created commitments
+    /// and historical roots of `tx`, all base64.
+    fn new(
+        name: String,
+        aggregation_proof_type: &'static str,
+        selector: String,
+        tx: &adapter::Transaction,
+        tampered: Option<&adapter::Transaction>,
+    ) -> Self {
+        let resources = settled_resources(tx);
+        Fixture {
+            name,
+            format: FIXTURE_FORMAT,
+            aggregation_strategy: "batch",
+            aggregation_proof_type,
+            selector,
+            tx_b64: BASE64.encode(encoded(tx)),
+            tx_tampered_b64: tampered.map(|t| BASE64.encode(encoded(t))),
+            consumed_nullifiers_b64: resources
+                .nullifiers
+                .iter()
+                .map(|nf| BASE64.encode(nf))
+                .collect(),
+            created_commitments_b64: resources
+                .created
+                .iter()
+                .map(|cm| BASE64.encode(cm))
+                .collect(),
+            historical_roots_b64: resources
+                .consumed_roots
+                .iter()
+                .filter(|root| **root != <[u8; 32]>::from(INITIAL_ROOT))
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .map(|root| BASE64.encode(root))
+                .collect(),
+        }
+    }
 }
 
-fn derive_fixture_fields(settled: &adapter::Transaction) -> Result<DerivedFixtureFields> {
-    let resources = settled_resources(settled);
-    let tx_bytes = encoded(settled);
-    eprintln!("  {} bytes", tx_bytes.len());
-
-    let mut tx_tampered = settled.clone();
-    mutate_tag_keep_structure(&mut tx_tampered)?;
-
-    let selector = format!(
-        "0x{}",
-        hex::encode(seal_selector(settled).context("extract selector from proof")?)
-    );
-    eprintln!("  selector: {selector}");
-
-    Ok(DerivedFixtureFields {
-        tx_b64: BASE64.encode(tx_bytes),
-        tx_tampered_b64: BASE64.encode(encoded(&tx_tampered)),
-        consumed_nullifiers_b64: resources
-            .nullifiers
-            .iter()
-            .map(|nf| BASE64.encode(nf))
-            .collect(),
-        created_commitments_b64: resources
-            .created
-            .iter()
-            .map(|cm| BASE64.encode(cm))
-            .collect(),
-        historical_roots_b64: resources
-            .consumed_roots
-            .iter()
-            .filter(|root| **root != <[u8; 32]>::from(INITIAL_ROOT))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .map(|root| BASE64.encode(root))
-            .collect(),
-        selector,
-    })
+/// A fixture's label, from its seal's selector: the proof type ("mock" for
+/// the localnet mock verifier's selector, "groth16" otherwise) and the
+/// selector as "0x" + hex.
+fn seal_label(settled: &adapter::Transaction) -> Result<(&'static str, String)> {
+    let selector = seal_selector(settled).context("extract selector from proof")?;
+    let proof_type = if selector == MOCK_SELECTOR {
+        "mock"
+    } else {
+        "groth16"
+    };
+    Ok((proof_type, format!("0x{}", hex::encode(selector))))
 }
 
 /// Convert the transaction to the adapter's, serialize it (and a tampered
@@ -1163,32 +1173,25 @@ fn finalize_and_write_fixture(
 ) -> Result<(Fixture, adapter::Transaction)> {
     // The client crate's conversion: dev-mode (Fake) receipts become mock
     // seals for the localnet mock verifier, real Groth16 receipts arm's
-    // seal. The fixture is labeled by the seal's selector
-    // (aggregation_proof_type, selector).
-    let (settled, proof_type) = timed_phase("convert", || {
-        let settled = adapter::Transaction::try_from(tx)
-            .map_err(|e| anyhow!("convert the transaction: {e}"))?;
-        let proof_type = if seal_selector(&settled)? == MOCK_SELECTOR {
-            "mock"
-        } else {
-            "groth16"
-        };
-        Ok((settled, proof_type))
+    // seal.
+    let settled = timed_phase("convert", || {
+        adapter::Transaction::try_from(tx).map_err(|e| anyhow!("convert the transaction: {e}"))
     })?;
 
-    let fields = timed_phase("derive_fixture_fields", || derive_fixture_fields(&settled))?;
-    let fixture = Fixture {
-        name,
-        format: FIXTURE_FORMAT,
-        aggregation_strategy: "batch",
-        aggregation_proof_type: proof_type,
-        selector: fields.selector,
-        tx_b64: fields.tx_b64,
-        tx_tampered_b64: fields.tx_tampered_b64,
-        consumed_nullifiers_b64: fields.consumed_nullifiers_b64,
-        created_commitments_b64: fields.created_commitments_b64,
-        historical_roots_b64: fields.historical_roots_b64,
-    };
+    let fixture = timed_phase("derive_fixture_fields", || {
+        eprintln!("  {} bytes", encoded(&settled).len());
+        let mut tampered = settled.clone();
+        mutate_tag_keep_structure(&mut tampered)?;
+        let (proof_type, selector) = seal_label(&settled)?;
+        eprintln!("  selector: {selector}");
+        Ok(Fixture::new(
+            name,
+            proof_type,
+            selector,
+            &settled,
+            Some(&tampered),
+        ))
+    })?;
 
     timed_phase("write_fixture", || {
         if let Some(parent) = out_path.parent() {
@@ -1579,14 +1582,7 @@ async fn generate_fixture(shape: ShapeCommand) -> Result<()> {
 
     if let Some(dir) = error_variants.as_deref() {
         timed_phase("write_error_variants", || {
-            generate_error_variant_fixtures(
-                &settled,
-                &fixture.name,
-                &fixture.selector,
-                fixture.aggregation_proof_type,
-                &fixture.consumed_nullifiers_b64,
-                dir,
-            )
+            write_error_variant_fixtures(&settled, &fixture, dir)
         })?;
     }
 
@@ -1848,6 +1844,40 @@ mod tests {
             &["batch"],
         ] {
             assert!(parse(rejected).is_err(), "must reject {rejected:?}");
+        }
+    }
+
+    /// The committed error variants, in each proof mode, are what the
+    /// generator makes of the committed transaction they break, field for
+    /// field: the nullifiers, commitments and roots of the variant's own
+    /// transaction.
+    #[test]
+    fn committed_error_variants_are_the_generators() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+        for dir in [fixtures.clone(), fixtures.join("mock")] {
+            let rejected_path = dir.join("batch_groth16_rejected.json");
+            let tx = load_fixture_tx(&rejected_path).unwrap();
+            let (proof_type, selector) = seal_label(&tx).unwrap();
+            let rejected = Fixture::new(
+                "batch_groth16_rejected".to_owned(),
+                proof_type,
+                selector,
+                &tx,
+                None,
+            );
+            for (file_name, variant) in error_variant_fixtures(&tx, &rejected).unwrap() {
+                let path = dir.join(file_name);
+                let committed: serde_json::Value =
+                    serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+                assert_eq!(
+                    serde_json::to_value(&variant).unwrap(),
+                    committed,
+                    "{} is not the generator's variant of {}: regenerate it with \
+                     ./scripts/dev.sh regen-fixtures <real|mock> --only {file_name}",
+                    path.display(),
+                    rejected_path.display(),
+                );
+            }
         }
     }
 

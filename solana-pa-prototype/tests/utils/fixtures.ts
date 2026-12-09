@@ -27,7 +27,7 @@ export type Fixture = {
   tx_tampered_b64?: string;
   consumed_nullifiers_b64: string[];
   // Created commitments in instance order — the leaves settlement appends;
-  // used to predict the produced-root marker. Absent on rejection fixtures.
+  // used to predict the produced-root marker.
   created_commitments_b64?: string[];
   historical_roots_b64?: string[];
 };
