@@ -280,7 +280,7 @@ function settleBudget(heapFrame: boolean) {
 
 /**
  * `execute_from_txdata` with a submitter's compute limit and, unless `heapFrame` is
- * false, the 256 KiB heap frame settlement needs.
+ * false, the heap frame settlement needs.
  */
 export function settleFromTxDataBuilder(
   authority: PublicKey,
@@ -326,7 +326,7 @@ export function transactionOf(txB64: string) {
 
 /**
  * `execute` of `transaction` inline, paid by `payer`, with a submitter's compute
- * budget and, unless `heapFrame` is false, the 256 KiB heap frame. Its
+ * budget and, unless `heapFrame` is false, the settlement heap frame. Its
  * produced-root marker is the dummy one: every inline settlement the suite
  * sends is one expected to be rejected.
  */
@@ -355,7 +355,7 @@ export function settleBuilder(
 /**
  * Send `execute` whose argument is `payload` as it is, bytes that need not
  * encode a `Transaction`, paid and signed by `payer`, with a submitter's compute limit
- * and the 256 KiB heap frame: what a client that sends malformed calldata
+ * and the settlement heap frame: what a client that sends malformed calldata
  * sends. `execute` has one argument, so its instruction data is its IDL
  * discriminator then the argument's bytes.
  */

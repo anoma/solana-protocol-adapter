@@ -313,19 +313,21 @@ export async function waitForSlotPast(
   throw new Error(`Timed out waiting for slot past ${targetSlot} after ${timeoutMs}ms`);
 }
 
-// The budget a submitter's settlement transaction states: the published
-// client's `SETTLE_COMPUTE_UNIT_LIMIT`, `SETTLE_HEAP_FRAME_BYTES` and
-// `MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES` (the runtime's maximum, which legacy
-// and v0 transactions get by default and a v1 transaction states). The
-// harness's `settlement_budget` test checks the JSON against the client.
-
-/** The compute limit every settlement the suite sends states. */
+/**
+ * The compute limit every settlement the suite sends states: the published
+ * client's `SETTLE_COMPUTE_UNIT_LIMIT`, as the harness's `settlement_budget`
+ * test checks settlementBudget.json against the client.
+ */
 export const SETTLE_COMPUTE_UNIT_LIMIT = settlementBudget.computeUnitLimit;
 
-/** The heap frame settlement needs, requested for every settlement. */
+/** The heap frame requested for every settlement: the client's `SETTLE_HEAP_FRAME_BYTES`. */
 export const SETTLE_HEAP_FRAME_BYTES = settlementBudget.heapFrameBytes;
 
-/** The account data a settlement transaction may load. */
+/**
+ * The account data a settlement transaction may load: the client's
+ * `MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES`, the runtime's maximum, which legacy
+ * and v0 transactions get by default and a v1 transaction states.
+ */
 const MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES = settlementBudget.loadedAccountsDataSizeBytes;
 
 /** A web3.js instruction as @solana/kit's. */
