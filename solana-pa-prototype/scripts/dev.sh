@@ -131,7 +131,7 @@ case "${1:-}" in
     ;;
 
   update-deps)
-    run_in_project "rm -f yarn.lock package-lock.json && yarn install"
+    run_in_project "rm -f yarn.lock && yarn install"
     ;;
 
   clean)
