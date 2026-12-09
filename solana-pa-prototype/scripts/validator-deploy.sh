@@ -689,6 +689,7 @@ workspace_program_args() {
 # validator starts (deterministically: a current entry is rewritten as is).
 # Requires load_program_ids.
 regen_mock_verifier_entries() {
+  ensure_node_modules
   npx ts-node -P tsconfig.json scripts/regen-mock-verifier-entry.ts "$(get_program_id mock_verifier)"
 }
 

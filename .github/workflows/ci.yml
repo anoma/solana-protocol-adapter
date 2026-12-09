@@ -125,9 +125,10 @@ jobs:
         run: ./scripts/ops.sh harness-test
 
   # The integration-test harness ships the programs it loads; each must be
-  # the deterministic build of this commit.
+  # the deterministic build of this commit. An upgrade must ship the
+  # deterministic build too.
   harness-programs:
-    name: Harness Programs
+    name: Deterministic Builds
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -151,34 +152,9 @@ jobs:
         working-directory: ./solana-pa-prototype
         run: ./scripts/ops.sh harness-programs --check
 
-  # An upgrade on a local validator ships the deterministic build and nothing
-  # else (ops.sh upgrade-check).
-  upgrade-check:
-    name: Upgrade Ships the Deterministic Build
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_VERSION }}
-
-      # Caches ~/.cargo/bin, so solana-verify is built once per version.
-      - name: Setup Rust cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: solana-pa-prototype
-
-      - name: Install solana-verify
-        run: cargo install solana-verify --version 0.5.2 --locked
-
+      # upgrade-check: an upgrade ships the deterministic build and nothing
+      # else. It needs a local validator, the operator scripts' Node
+      # toolchain, and Anchor for the production IDLs.
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
@@ -201,7 +177,7 @@ jobs:
           chmod +x anchor
           sudo mv anchor /usr/local/bin/
 
-      - name: Upgrade the previous build and check the result
+      - name: Check an upgrade ships the deterministic build
         working-directory: ./solana-pa-prototype
         run: ./scripts/ops.sh upgrade-check
 

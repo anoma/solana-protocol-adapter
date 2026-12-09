@@ -79,8 +79,8 @@ Commands:
   verify-build [--cluster <c>]
                          Deterministic solana-verify Docker build of the PA;
                          with a cluster, compares against the deployed hash
-  upgrade-check          Upgrade the PA's previous build on a fresh local validator;
-                         require the result to be the deterministic build
+  upgrade-check          On a fresh local validator, initialize and upgrade the
+                         PA; require the result to be the deterministic build
   harness-programs [--check]
                          Deterministic builds of the four programs the
                          integration-test harness loads (the PA, the mock
@@ -857,39 +857,49 @@ cmd_verify_build() {
   echo "Built executable hash: ${built}"
 
   if [[ -n "$CLUSTER" ]]; then
-    local pid dump deployed
-    pid="$(get_program_id "protocol_adapter")"
-    # Read at the commitment deploy and upgrade confirm at: solana-verify's
-    # get-program-hash reads finalized state, which still holds the previous
-    # program for about 32 slots after an upgrade.
-    dump="$(mktemp --suffix .so)"
-    solana program dump --commitment confirmed -u "$RPC_URL" "$pid" "$dump"
-    deployed="$(solana-verify get-executable-hash "$dump")"
-    rm "$dump"
-    echo "Deployed program hash: ${deployed} (${pid}, ${CLUSTER})"
-    if [[ "$built" == "$deployed" ]]; then
-      echo "✅ Deployed program matches the deterministic build."
-    else
-      echo "❌ Deployed program does NOT match the deterministic build."
-      echo "   Ship it with: ./scripts/dev.sh upgrade pa --cluster ${CLUSTER}"
-      exit 1
-    fi
+    require_deployed_pa_is "$built"
   fi
 }
 
-# Upgrade the PA's previous build (tests/fixtures/previous/), loaded on a
-# fresh local validator with the wallet as its upgrade authority, then require
-# the deployed program to be verify-build's deterministic build: the check,
-# which CI runs, that upgrade ships nothing but that build.
+# Require the PA deployed on CLUSTER to have executable hash <hash>. It is
+# read at the commitment deploy and upgrade confirm at: solana-verify's
+# get-program-hash reads finalized state, which still holds the previous
+# program for about 32 slots after an upgrade.
+require_deployed_pa_is() {
+  local expected="$1" pid dump="target/verify/protocol_adapter.deployed.so" deployed
+  pid="$(get_program_id "protocol_adapter")"
+  mkdir -p target/verify
+  solana program dump --commitment confirmed -u "$RPC_URL" "$pid" "$dump"
+  deployed="$(solana-verify get-executable-hash "$dump")"
+  echo "Deployed program hash: ${deployed} (${pid}, ${CLUSTER})"
+  if [[ "$deployed" != "$expected" ]]; then
+    echo "❌ Deployed program does NOT match the deterministic build (${expected})." >&2
+    echo "   Ship it with: ./scripts/dev.sh upgrade pa --cluster ${CLUSTER}" >&2
+    exit 1
+  fi
+  echo "✅ Deployed program matches the deterministic build."
+}
+
+# The check, which CI runs, that upgrade ships the deterministic build and
+# nothing else, through the path a live adapter takes. On a fresh local
+# validator the harness's deterministic build of the PA, which
+# harness-programs --check holds to the source, is initialized (so its
+# upgrade authority is its own PDA and upgrade goes through its `upgrade`),
+# then upgraded. upgrade-program.ts requires the program to run the buffer's
+# code after the upgrade, and this the harness's build, so the buffer the
+# upgrade shipped is that build.
 cmd_upgrade_check() {
-  # start_validator runs a TS script.
-  ensure_node_modules
-  start_validator --upgradeable-program "$(get_program_id protocol_adapter)" \
-    tests/fixtures/previous/protocol_adapter.so "$WALLET"
+  local harness_pa="${HARNESS_PROGRAMS_DIR}/protocol_adapter.so" expected
+  expected="$(solana-verify get-executable-hash "$harness_pa")"
   trap 'stop_validator' EXIT INT TERM
+  start_validator --upgradeable-program "$(get_program_id protocol_adapter)" "$harness_pa" "$WALLET"
+  PA_OWNER="$(solana-keygen pubkey "$WALLET")"
+  export PA_OWNER
+  prepare_pa_script
+  init_pa
   TARGET=pa
   cmd_upgrade
-  cmd_verify_build
+  require_deployed_pa_is "$expected"
 }
 
 # Publish each target program's production IDL on chain as the program's
@@ -1077,8 +1087,8 @@ case "$COMMAND" in
     cmd_verify_build
     ;;
   upgrade-check)
-    if [[ -n "$CLUSTER" && "$CLUSTER" != "localnet" ]]; then
-      echo "❌ upgrade-check upgrades on a local validator it starts; it takes no other cluster." >&2
+    if [[ -n "$CLUSTER" ]]; then
+      echo "❌ upgrade-check upgrades on a local validator it starts; it takes no --cluster." >&2
       exit 1
     fi
     CLUSTER=localnet

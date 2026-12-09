@@ -298,9 +298,9 @@ PYEOF
     echo "  idl-publish            Publish the production IDL on chain"
     echo "  verify-build           Deterministic solana-verify build of the PA; with"
     echo "                         --cluster, compares against the deployed program"
-    echo "  upgrade-check          Upgrade the PA's previous build on a fresh local validator;"
-    echo "                         require the result to be the deterministic build"
-    echo "  pause / unpause       Pause or resume settlement (owner-only)"
+    echo "  upgrade-check          On a fresh local validator, initialize and upgrade the"
+    echo "                         PA; require the result to be the deterministic build"
+    echo "  pause / unpause        Pause or resume settlement (owner-only)"
     echo "  status                 Show deployment status + wallet balance"
     echo "  balance                Show wallet address and balance"
     exit 1
