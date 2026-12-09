@@ -50,17 +50,21 @@ Commands:
                          program's canonical Program Metadata IDL account;
                          signer must be the upgrade authority, so only
                          before init)
-  test [--cluster <c>] [spec file...]
-                         No cluster (or localnet): full deterministic local
-                         integration flow, every spec file on one validator.
-                         devnet/mainnet: proves a fixture set for the
-                         deployment (new salt, PA_KIND_TREE), then runs the
+  anchor-test [--cluster <c>] [--mode <m>] [spec file...]
+                         No cluster: full deterministic local integration
+                         flow, every spec file on one validator it starts.
+                         With a cluster (localnet: the validator already
+                         running): proves a real fixture set for the
+                         deployment (new salt, PA_KIND_TREE; through the
+                         workers queue when QUEUE_BASE_URL is set, else
+                         locally), then runs the
                          spec files that build on any state, without the
                          tests tagged @localnet, against the programs
-                         deployed there; refused when the wallet holds an
-                         owner's role (a stored owner, or an upgrade
-                         authority that is not the program's PDA). Spec files
-                         (paths under tests/) restrict the run to them.
+                         deployed there; on devnet/mainnet, refused when the
+                         wallet holds an owner's role (a stored owner, or an
+                         upgrade authority that is not the program's PDA).
+                         Spec files (paths under tests/) restrict the run to
+                         them.
   build-dev [--no-idl]   Build all programs (dev-teardown enabled), no deploy
   build-release          Build the production binaries, no deploy (verifies
                          each production IDL is its development IDL minus
@@ -79,7 +83,8 @@ Commands:
   verify-build [--cluster <c>]
                          Deterministic solana-verify Docker build of the PA;
                          with a cluster, compares against the deployed hash
-  upgrade-check          On a fresh local validator, initialize and upgrade the
+  upgrade-check [--wallet <path>]
+                         On a fresh local validator, initialize and upgrade the
                          PA; require the result to be the deterministic build
   harness-programs [--check]
                          Deterministic builds of the four programs the
@@ -106,16 +111,19 @@ Commands:
   refresh-devnet-programs --url <rpc>
                          Replace the committed copy of the devnet programs
                          (devnet-programs/) with devnet's current state
-  validator-deploy       Build, start the validator with all programs
+  validator-deploy [--mode <m>]
+                         Build, start the validator with all programs
                          loaded at genesis, and keep it running
   lock-check             Fail when a Cargo.lock is not the resolution of its
                          manifests, or the lockfiles pin a shared package
                          differently
 
 Flags:
-  --cluster <c>    Target cluster (required except test/unit-test/build-dev/build-release/
-                   idl-write/idl-check/clippy/validator/validator-deploy/harness-programs/harness-lint/
-                   harness-test/lock-check; optional for verify-build). Program addresses
+Each command takes only the flags and arguments shown for it, and refuses
+any other.
+
+  --cluster <c>    Target cluster: required by the cluster operations,
+                   optional for anchor-test and verify-build. Program addresses
                    come from env/localnet.env and, for another cluster,
                    env/<cluster>.env on top; a
                    first deploy reads each program's keypair path from the
@@ -124,18 +132,21 @@ Flags:
   --wallet <path>  Wallet keypair. Defaults: devnet → scripts/devnet-wallet.json,
                    localnet → ~/.config/solana/id.json, mainnet → none (required).
                    The wallet must exist; nothing is auto-generated.
+                   With --cluster, and for upgrade-check (its validator's
+                   payer and the PA's owner).
   --url <rpc>      The cluster's RPC endpoint. devnet and mainnet have no
                    default: pass --url or set DEVNET_RPC_URL / MAINNET_RPC_URL
-                   (the operator's RPC provider, never the public endpoint)
+                   (the operator's RPC provider, never the public endpoint).
+                   With --cluster, and for refresh-devnet-programs.
   --no-idl         build-dev: skip IDL generation (faster compile check)
   --dev-teardown   deploy/upgrade: build with the dev-teardown feature
                    (close_markers_batch enabled). Localnet only.
-  --prebuilt       test: run the cluster run against the programs already
-                   deployed (a running local validator included)
-  --mode <m>       test: real runs the suite against Groth16 fixtures and
+  --mode <m>       anchor-test: real runs the suite against Groth16 fixtures and
                    the devnet-cloned verifier; mock runs it against mock
-                   fixtures and the localnet mock verifier. mock is
-                   localnet-only. Default: PA_TEST_MODE, else real.
+                   fixtures and the localnet mock verifier, and is refused
+                   with --cluster. validator-deploy: builds the PA with
+                   that mode's verifier selector.
+                   Default: PA_TEST_MODE, else real.
 
 Initialization parameters (required by deploy/init when the PA is a target):
   PA_OWNER             The adapter's initial owner (base58), who alone pauses,
@@ -158,13 +169,53 @@ WALLET_OVERRIDE=""
 RPC_OVERRIDE=""
 NO_IDL=false
 DEV_TEARDOWN=false
-PREBUILT=false
 CHECK=false
 E2E=false
 TEST_MODE="${PA_TEST_MODE:-real}"
 SPEC_FILES=()
+GIVEN_FLAGS=()
+
+# What each command takes: its flags, and "target" for the [target] argument
+# (anchor-test takes spec files in its place). Anything else given to it is
+# refused.
+CLUSTER_FLAGS="--cluster --wallet --url"
+declare -A COMMAND_FLAGS=(
+  [deploy]="target ${CLUSTER_FLAGS} --dev-teardown"
+  [upgrade]="target ${CLUSTER_FLAGS} --dev-teardown"
+  [idl-publish]="target ${CLUSTER_FLAGS}"
+  [init]="$CLUSTER_FLAGS"
+  [set-kind-tree-root]="$CLUSTER_FLAGS"
+  [deny-logic-refs]="$CLUSTER_FLAGS"
+  [migrate-state]="$CLUSTER_FLAGS"
+  [pause]="$CLUSTER_FLAGS"
+  [unpause]="$CLUSTER_FLAGS"
+  [status]="$CLUSTER_FLAGS"
+  [balance]="$CLUSTER_FLAGS"
+  [anchor-test]="${CLUSTER_FLAGS} --mode"
+  [verify-build]="$CLUSTER_FLAGS"
+  [build-dev]="--no-idl"
+  [build-release]=""
+  [idl-write]=""
+  [idl-check]=""
+  [clippy]=""
+  [unit-test]=""
+  [upgrade-check]="--wallet"
+  [harness-programs]="--check"
+  [harness-lint]=""
+  [harness-test]="--e2e"
+  [validator]=""
+  [refresh-devnet-programs]="--url"
+  [validator-deploy]="--mode"
+  [lock-check]=""
+)
+
+# True when COMMAND takes <flag> (or "target").
+takes() {
+  [[ " ${COMMAND_FLAGS[$COMMAND]} " == *" $1 "* ]]
+}
 
 while [[ $# -gt 0 ]]; do
+  [[ "$1" != --* ]] || GIVEN_FLAGS+=("$1")
   case "$1" in
     --cluster)
       [[ $# -ge 2 ]] || { echo "❌ --cluster requires a value" >&2; exit 1; }
@@ -189,10 +240,6 @@ while [[ $# -gt 0 ]]; do
       DEV_TEARDOWN=true
       shift
       ;;
-    --prebuilt)
-      PREBUILT=true
-      shift
-      ;;
     --check)
       CHECK=true
       shift
@@ -213,7 +260,7 @@ while [[ $# -gt 0 ]]; do
     *)
       if [[ -z "$COMMAND" ]]; then
         COMMAND="$1"
-      elif [[ "$COMMAND" == "test" ]]; then
+      elif [[ "$COMMAND" == "anchor-test" ]]; then
         SPEC_FILES+=("$1")
       elif [[ -z "$TARGET" ]]; then
         TARGET="$1"
@@ -226,11 +273,30 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-validate_test_mode "$TEST_MODE"
 [[ -n "$COMMAND" ]] || usage
-if [[ "$PREBUILT" == "true" && "$COMMAND" != "test" ]]; then
-  echo "❌ --prebuilt applies to test only; deploy and upgrade always ship the deterministic build they make." >&2
+if [[ ! -v COMMAND_FLAGS[$COMMAND] ]]; then
+  echo "❌ Unknown command: ${COMMAND}" >&2
+  usage
+fi
+for flag in "${GIVEN_FLAGS[@]}"; do
+  if ! takes "$flag"; then
+    echo "❌ ${COMMAND} takes no ${flag}" >&2
+    exit 1
+  fi
+done
+if [[ -n "$TARGET" ]] && ! takes target; then
+  echo "❌ ${COMMAND} takes no target (got '${TARGET}')" >&2
   exit 1
+fi
+# --wallet and --url name the cluster's signer and endpoint: a command whose
+# cluster is optional takes them only with one.
+if takes --cluster && [[ -z "$CLUSTER" && ( -n "$WALLET_OVERRIDE" || -n "$RPC_OVERRIDE" ) ]]; then
+  echo "❌ ${COMMAND} takes --wallet and --url only with --cluster" >&2
+  exit 1
+fi
+# PA_TEST_MODE is read only by the commands that take --mode.
+if takes --mode; then
+  validate_test_mode "$TEST_MODE"
 fi
 
 # ---------- cluster resolution ----------
@@ -937,7 +1003,7 @@ publish_idl() {
   run_ts scripts/publish-idl.ts "$idl_path"
 }
 
-cmd_test() {
+cmd_anchor_test() {
   require_cmd yarn
   require_cmd node
 
@@ -1087,10 +1153,7 @@ case "$COMMAND" in
     cmd_verify_build
     ;;
   upgrade-check)
-    if [[ -n "$CLUSTER" ]]; then
-      echo "❌ upgrade-check upgrades on a local validator it starts; it takes no --cluster." >&2
-      exit 1
-    fi
+    # It upgrades on a local validator it starts.
     CLUSTER=localnet
     require_cmd solana-test-validator
     require_cmd solana
@@ -1099,10 +1162,6 @@ case "$COMMAND" in
     cmd_upgrade_check
     ;;
   harness-programs)
-    if [[ -n "$CLUSTER" ]]; then
-      echo "❌ harness-programs builds at the local addresses; it takes no --cluster." >&2
-      exit 1
-    fi
     cmd_harness_programs
     ;;
   harness-lint)
@@ -1165,37 +1224,31 @@ case "$COMMAND" in
     echo "Validator running with programs deployed (pid ${VALIDATOR_PID}); log: ${VALIDATOR_LOG}"
     tail -f "$VALIDATOR_LOG"
     ;;
-  test)
-    # --prebuilt: run the cluster-safe subset against already-deployed
-    # programs on the given cluster (including a validator already running
-    # on localnet), such as the build `deploy --cluster localnet` shipped,
-    # which the full flow would replace with its own.
-    if [[ "$PREBUILT" != "true" && ( -z "$CLUSTER" || "$CLUSTER" == "localnet" ) ]]; then
+  anchor-test)
+    if [[ -z "$CLUSTER" ]]; then
       # Full deterministic local flow: build, then the spec files
       # (all, or the ones given) on one validator with the programs loaded at
       # genesis. Guard against Cargo.lock skew first.
       ensure_lockfile_sync
       PA_TEST_MODE="$TEST_MODE" exec "${SCRIPT_DIR}/anchor-test.sh" all "${SPEC_FILES[@]}"
     fi
-    # Everything below is the cluster-subset path, where the mock verifier
-    # is never deployed.
+    # With a cluster, the cluster-safe subset against the programs deployed
+    # there, as `deploy` treats localnet: the validator already running (such
+    # as the build `deploy --cluster localnet` shipped). It proves real
+    # fixtures for the deployment.
     if [[ "$TEST_MODE" == "mock" ]]; then
-      echo "❌ Mock mode (--mode mock or PA_TEST_MODE=mock) is localnet-only (the mock verifier never deploys to a real cluster)" >&2
+      echo "❌ Mock mode (--mode mock or PA_TEST_MODE=mock) runs only in the full local flow, without --cluster: a run against a deployment proves real fixtures for it" >&2
       exit 1
     fi
     require_cmd solana
     require_cmd solana-keygen
     resolve_cluster
-    cmd_test
+    cmd_anchor_test
     ;;
   deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|migrate-state|pause|unpause|status|balance|idl-publish)
     require_cmd solana
     require_cmd solana-keygen
     resolve_cluster
     "cmd_${COMMAND//-/_}"
-    ;;
-  *)
-    echo "❌ Unknown command: ${COMMAND}" >&2
-    usage
     ;;
 esac

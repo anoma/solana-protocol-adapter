@@ -58,6 +58,18 @@ sync_lockfiles() {
   done
 }
 
+# The commands handled here, and the ones that name a fixed ops.sh call, take
+# no arguments; the ones that pass their arguments to ops.sh are checked
+# there.
+case "${1:-}" in
+  shell|fmt|clippy|lock-sync|fixture-test|ops-flags-test|update-deps|clean|coverage|test|anchor-build|release-build)
+    if [[ $# -gt 1 ]]; then
+      echo "❌ $1 takes no arguments (got: ${*:2})" >&2
+      exit 1
+    fi
+    ;;
+esac
+
 case "${1:-}" in
   shell)
     if [[ -n "${IN_NIX_SHELL:-}" ]]; then
@@ -85,30 +97,10 @@ case "${1:-}" in
     run_in_project "./scripts/ops.sh build-release"
     ;;
 
-  anchor-test)
-    # ops.sh owns the dispatch: no --cluster (or --cluster localnet) runs the
-    # full deterministic local flow; devnet/mainnet runs the cluster-safe
-    # subset against the programs already deployed there.
-    shift
-    run_in_project "./scripts/ops.sh $(printf '%q ' test "$@")"
-    ;;
-
-  deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|migrate-state|pause|unpause|status|balance|idl-publish|verify-build|upgrade-check|harness-programs|refresh-devnet-programs|idl-write|idl-check)
-    # Cluster operations — see ./scripts/ops.sh for flags and semantics.
+  anchor-test|deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|migrate-state|pause|unpause|status|balance|idl-publish|verify-build|upgrade-check|harness-programs|refresh-devnet-programs|idl-write|idl-check|validator|validator-deploy|lock-check|harness-lint|harness-test)
+    # Same command in ops.sh, which takes and checks the arguments; see its
+    # usage for each one's flags and semantics.
     run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
-    ;;
-
-  validator)
-    # ops.sh validator uses start_validator (validator-deploy.sh), which loads
-    # the devnet programs and preloads the marker fixtures — a bare validator
-    # cannot settle anything.
-    run_in_project "./scripts/ops.sh validator"
-    ;;
-
-  validator-deploy)
-    # Like validator, but also builds and deploys all programs first and
-    # keeps the validator running for external clients (test harnesses).
-    run_in_project "./scripts/ops.sh validator-deploy"
     ;;
 
   gen-fixtures)
@@ -126,10 +118,6 @@ case "${1:-}" in
     sync_lockfiles
     ;;
 
-  lock-check)
-    run_in_project "./scripts/ops.sh lock-check"
-    ;;
-
   fixture-test)
     # The fixture-gen test module documents requiring RISC0_DEV_MODE=1: its
     # transaction-building tests execute guests without proving. Without it
@@ -137,9 +125,9 @@ case "${1:-}" in
     run_in_project "RISC0_DEV_MODE=1 RISC0_SKIP_BUILD=1 cargo test --manifest-path tools/fixture-gen/Cargo.toml"
     ;;
 
-  harness-lint|harness-test)
-    # The integration-test harness's checks — see ./scripts/ops.sh.
-    run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
+  ops-flags-test)
+    # ops.sh refuses every flag a command does not take (no build, no network).
+    run_in_project "./scripts/ops-flags-test.sh"
     ;;
 
   update-deps)
@@ -248,12 +236,12 @@ PYEOF
     echo "  anchor-build Build Anchor programs (development build, dev-teardown enabled)"
     echo "  release-build Build the production binaries (no dev features; verifies each"
     echo "               IDL is the development IDL minus the declared dev-only instructions)"
-    echo "  anchor-test [--cluster <c>] [--mode <real|mock>] [--prebuilt] [spec file...]"
-    echo "               Local: full deterministic integration flow (default),"
+    echo "  anchor-test [--cluster <c>] [--mode <real|mock>] [spec file...]"
+    echo "               No cluster: full deterministic integration flow,"
     echo "               every spec file on one validator; spec files"
     echo "               (e.g. tests/settle.ts) restrict the run."
-    echo "               devnet/mainnet, or --prebuilt: cluster-safe subset against"
-    echo "               the programs already deployed there"
+    echo "               With a cluster (localnet: the validator already running):"
+    echo "               cluster-safe subset against the programs deployed there"
     echo "  gen-fixtures <shape> [options] OUT"
     echo "               Generate one fixture (gen-fixtures --help lists the shapes)"
     echo "  regen-fixtures <real|mock> [--out DIR] [--salt SALT] [--kind-tree PATH]"
@@ -275,11 +263,14 @@ PYEOF
     echo "               E2E_RUNTIME=cluster, which runs only a consumer's explicit"
     echo "               settlement e2e tests (the forwarder's wrap/transfer/unwrap)"
     echo "  validator    Start a local Solana validator (devnet programs only)"
-    echo "  validator-deploy Build, start a validator with every program loaded"
-    echo "               at genesis, and keep it running"
+    echo "  validator-deploy [--mode <real|mock>]"
+    echo "               Build, start a validator with every program loaded"
+    echo "               at genesis (the PA with that mode's verifier selector),"
+    echo "               and keep it running"
     echo "  refresh-devnet-programs --url <rpc>"
     echo "               Replace the committed copy of the devnet programs"
     echo "               (devnet-programs/) with devnet's current state"
+    echo "  ops-flags-test Check that ops.sh takes exactly each command's flags"
     echo "  update-deps  Regenerate yarn.lock"
     echo "  coverage     Run unit tests with kcov and report line coverage"
     echo "  clean        Remove local validator/test artifacts"

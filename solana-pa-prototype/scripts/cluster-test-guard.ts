@@ -1,7 +1,7 @@
 /**
  * Refuse a cluster test run whose wallet owns a deployment under test.
  *
- * The cluster test run (`ops.sh test --cluster <c>`) signs with its wallet
+ * The cluster test run (`ops.sh anchor-test --cluster <c>`) signs with its wallet
  * against a live deployment. A wallet that holds an owner's role could have
  * a spec pause the adapter, replace its kind tree root, upgrade a program, or
  * renounce the ownership for good. The roles: each program's upgrade

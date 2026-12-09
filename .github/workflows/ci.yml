@@ -44,6 +44,10 @@ jobs:
         working-directory: ./solana-pa-prototype
         run: ./scripts/ops.sh lock-check
 
+      - name: Check ops.sh's command flags
+        working-directory: ./solana-pa-prototype
+        run: ./scripts/ops-flags-test.sh
+
   # Clippy linting
   clippy:
     name: Clippy
