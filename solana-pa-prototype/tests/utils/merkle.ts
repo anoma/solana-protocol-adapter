@@ -3,27 +3,20 @@ import { PublicKey } from "@solana/web3.js";
 import { Program } from "@anchor-lang/core";
 import { createHash } from "crypto";
 import { ProtocolAdapter } from "../../target/types/protocol_adapter";
-import { EMPTY_TREE_ROOT_INITIAL } from "./constants";
+import { MAX_LEAF_COUNT, PADDING_LEAF_BYTES } from "../../client/constants";
 import { deriveRootMarkerPda } from "../../client/pda";
-
-// merkle.rs: the depth of the deepest tree, and the most leaves it holds.
-const MAX_TREE_DEPTH = 33;
-const MAX_LEAF_COUNT = 1n << BigInt(MAX_TREE_DEPTH - 1);
 
 function hashTwo(left: Buffer, right: Buffer): Buffer {
   return createHash("sha256").update(left).update(right).digest();
 }
 
-// ZEROS[0] = PADDING_LEAF; ZEROS[i] = hash(ZEROS[i-1], ZEROS[i-1]) — the
-// zero-subtree hashes from merkle.rs, one per level of the deepest tree,
-// derived rather than copied.
-const ZEROS: Buffer[] = (() => {
-  const zeros: Buffer[] = [EMPTY_TREE_ROOT_INITIAL];
-  for (let i = 1; i < MAX_TREE_DEPTH; i++) {
-    zeros.push(hashTwo(zeros[i - 1], zeros[i - 1]));
-  }
-  return zeros;
-})();
+// The root of the empty subtree at `level`, as merkle.rs's zeros:
+// zeros[0] = PADDING_LEAF, zeros[i] = hash(zeros[i-1], zeros[i-1]).
+function emptySubtreeRoot(level: number): Buffer {
+  let node = PADDING_LEAF_BYTES;
+  for (let i = 0; i < level; i++) node = hashTwo(node, node);
+  return node;
+}
 
 type TreeState = {
   nextIndex: anchor.BN;
@@ -37,7 +30,7 @@ function computeRootAfterAppend(state: TreeState, leaves: Buffer[]): Buffer {
 
   for (const leaf of leaves) {
     if (nextIndex >= MAX_LEAF_COUNT) {
-      throw new Error("the commitment tree is full (2^32 leaves)");
+      throw new Error(`the commitment tree is full (${MAX_LEAF_COUNT} leaves)`);
     }
     let nodeIndex = nextIndex;
     nextIndex += 1n;
@@ -54,9 +47,9 @@ function computeRootAfterAppend(state: TreeState, leaves: Buffer[]): Buffer {
   }
 
   let nodeIndex = nextIndex;
-  let node: Buffer = ZEROS[0];
+  let node: Buffer = PADDING_LEAF_BYTES;
   for (let level = 0; level < frontier.length; level++) {
-    node = (nodeIndex & 1n) === 1n ? hashTwo(frontier[level], node) : hashTwo(node, ZEROS[level]);
+    node = (nodeIndex & 1n) === 1n ? hashTwo(frontier[level], node) : hashTwo(node, emptySubtreeRoot(level));
     nodeIndex >>= 1n;
   }
   return node;
