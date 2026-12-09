@@ -110,8 +110,8 @@ Commands:
                          wrap/transfer/unwrap)
   fixture-gen-lint       fixture-gen's format check, and clippy, warnings
                          denied
-  fixture-gen-test       fixture-gen's tests, in risc0's dev mode (guests
-                         execute, nothing is proven)
+  fixture-gen-test       fixture-gen's tests (mock proving: circuits
+                         constrained natively, nothing is proven)
   validator              Start the local test validator (RISC0 verifier stack
                          and Program Metadata program copied from devnet,
                          marker fixtures preloaded)
@@ -1215,7 +1215,7 @@ case "$COMMAND" in
     ;;
   fixture-gen-test)
     require_cmd cargo
-    RISC0_DEV_MODE=1 cargo test --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml"
+    cargo test --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml"
     ;;
   lock-check)
     require_cmd cargo

@@ -5,7 +5,7 @@
 #   real — full RISC0 proving (succinct base proofs + Groth16 aggregation via
 #          a container runtime, or the workers queue at QUEUE_BASE_URL).
 #          Writes tests/fixtures/. Hours of CPU.
-#   mock — dev-mode execution (guests run, nothing proven; mock seals only the
+#   mock — circuits constrained natively, nothing proven (mock seals only the
 #          localnet mock verifier accepts). Writes tests/fixtures/mock/. Seconds.
 #   --out DIR         write to DIR instead
 #   --salt SALT       derive every nonce from SALT too, so nothing proven was
