@@ -93,7 +93,7 @@ case "${1:-}" in
     run_in_project "./scripts/ops.sh $(printf '%q ' test "$@")"
     ;;
 
-  deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|migrate-state|pause|unpause|status|balance|idl-publish|verify-build|harness-programs|refresh-devnet-programs|idl-write|idl-check)
+  deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|migrate-state|pause|unpause|status|balance|idl-publish|verify-build|upgrade-check|harness-programs|refresh-devnet-programs|idl-write|idl-check)
     # Cluster operations — see ./scripts/ops.sh for flags and semantics.
     run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
     ;;
@@ -298,7 +298,9 @@ PYEOF
     echo "  idl-publish            Publish the production IDL on chain"
     echo "  verify-build           Deterministic solana-verify build of the PA; with"
     echo "                         --cluster, compares against the deployed program"
-    echo "  pause / unpause        Pause or resume settlement (owner-only)"
+    echo "  upgrade-check          Upgrade the PA's previous build on a fresh local validator;"
+    echo "                         require the result to be the deterministic build"
+    echo "  pause / unpause       Pause or resume settlement (owner-only)"
     echo "  status                 Show deployment status + wallet balance"
     echo "  balance                Show wallet address and balance"
     exit 1
