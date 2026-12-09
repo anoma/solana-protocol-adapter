@@ -262,7 +262,11 @@ async function midExpirySlot(program: Program<ProtocolAdapter>, paState: PublicK
   return new anchor.BN(slot).add(minExpirySlots.add(maxExpirySlots).divn(2));
 }
 
-/** Create a TxData account under `authority` and write `payload` into it in 700-byte chunks. */
+/**
+ * Create a TxData account under `authority` and write `payload` into it as a
+ * submitter does: chunks of the client's `TXDATA_CHUNK_SIZE`, each in its own
+ * v1 transaction under the client's upload compute limit.
+ */
 export async function uploadTxData(
   program: Program<ProtocolAdapter>,
   paState: PublicKey,
@@ -272,14 +276,16 @@ export async function uploadTxData(
 ): Promise<TxDataUpload> {
   const upload = await initTxData(program, paState, authority, payload.length, expiresSlotOverride);
   const { uploadId, txData } = upload;
-  const chunkSize = 700;
-  for (let offset = 0; offset < payload.length; offset += chunkSize) {
-    const chunk = payload.subarray(offset, Math.min(payload.length, offset + chunkSize));
-    await program.methods
+  const provider = program.provider as anchor.AnchorProvider;
+  for (let offset = 0; offset < payload.length; offset += TXDATA_CHUNK_SIZE) {
+    const chunk = payload.subarray(offset, Math.min(payload.length, offset + TXDATA_CHUNK_SIZE));
+    const write = await program.methods
       .txdataWrite(uploadId, offset, chunk)
       .accountsPartial({ txData, authority: authority.publicKey })
-      .signers([authority])
-      .rpc();
+      .instruction();
+    // The authority pays, as a submitter is both: the chunk size is the
+    // largest a write transaction with one signer carries.
+    await sendV1(provider, authority, [write], [], { computeUnitLimit: UPLOAD_COMPUTE_UNIT_LIMIT });
   }
   return upload;
 }
@@ -330,6 +336,12 @@ export const SETTLE_HEAP_FRAME_BYTES = settlementBudget.heapFrameBytes;
  */
 const MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES = settlementBudget.loadedAccountsDataSizeBytes;
 
+/** The compute limit of an upload's transactions: the client's `UPLOAD_COMPUTE_UNIT_LIMIT`. */
+const UPLOAD_COMPUTE_UNIT_LIMIT = settlementBudget.uploadComputeUnitLimit;
+
+/** The bytes of one upload write: the client's `TXDATA_CHUNK_SIZE`, the most a v1 transaction carries. */
+const TXDATA_CHUNK_SIZE = settlementBudget.txdataChunkSize;
+
 /** A web3.js instruction as @solana/kit's. */
 function kitInstruction(ix: TransactionInstruction): Instruction {
   return {
@@ -351,20 +363,38 @@ function kitInstruction(ix: TransactionInstruction): Instruction {
 /**
  * Send `instructions` as one v1 transaction (SIMD-0385), the shape every
  * submitter sends a settlement in: the submitters' compute limit, the heap
- * frame settlement needs and the loaded-account-data limit in its header, paid by
- * the wallet and signed by it and `signers`. web3.js 1.x cannot serialize a v1
- * message, so @solana/kit compiles and signs it; web3.js sends its bytes, so a
- * refused transaction throws SendTransactionError with the runtime's logs, as
- * `provider.sendAndConfirm` does.
+ * frame settlement needs and the loaded-account-data limit in its header,
+ * paid by the wallet and signed by it and `signers`.
  */
-export async function sendSettlementV1(
+export function sendSettlementV1(
   provider: anchor.AnchorProvider,
   instructions: TransactionInstruction[],
   signers: Keypair[],
 ): Promise<string> {
-  const payer = (provider.wallet as anchor.Wallet).payer;
+  return sendV1(provider, (provider.wallet as anchor.Wallet).payer, instructions, signers, {
+    computeUnitLimit: SETTLE_COMPUTE_UNIT_LIMIT,
+    heapFrameBytes: SETTLE_HEAP_FRAME_BYTES,
+  });
+}
+
+/**
+ * Send `instructions` as one v1 transaction (SIMD-0385) with `budget`'s
+ * compute limit, its heap frame when it names one, and the loaded-account-data
+ * limit in its header, paid by `payer` and signed by it and `signers`.
+ * web3.js 1.x cannot serialize a v1 message, so @solana/kit compiles and signs
+ * it; web3.js sends its bytes, so a refused transaction throws
+ * SendTransactionError with the runtime's logs, as `provider.sendAndConfirm`
+ * does.
+ */
+async function sendV1(
+  provider: anchor.AnchorProvider,
+  payer: Keypair,
+  instructions: TransactionInstruction[],
+  signers: Keypair[],
+  budget: { computeUnitLimit: number; heapFrameBytes?: number },
+): Promise<string> {
   const { blockhash, lastValidBlockHeight } = await provider.connection.getLatestBlockhash("confirmed");
-  const message = pipe(
+  const budgeted = pipe(
     createTransactionMessage({ version: 1 }),
     (m) => setTransactionMessageFeePayer(address(payer.publicKey.toBase58()), m),
     (m) =>
@@ -372,10 +402,12 @@ export async function sendSettlementV1(
         { blockhash: blockhash as Blockhash, lastValidBlockHeight: BigInt(lastValidBlockHeight) },
         m,
       ),
-    (m) => setTransactionMessageComputeUnitLimit(SETTLE_COMPUTE_UNIT_LIMIT, m),
-    (m) => setTransactionMessageHeapSize(SETTLE_HEAP_FRAME_BYTES, m),
+    (m) => setTransactionMessageComputeUnitLimit(budget.computeUnitLimit, m),
     (m) => setTransactionMessageLoadedAccountsDataSizeLimit(MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES, m),
-    (m) => appendTransactionMessageInstructions(instructions.map(kitInstruction), m),
+  );
+  const message = appendTransactionMessageInstructions(
+    instructions.map(kitInstruction),
+    budget.heapFrameBytes === undefined ? budgeted : setTransactionMessageHeapSize(budget.heapFrameBytes, budgeted),
   );
   const keyPairs = await Promise.all(
     [payer, ...signers.filter((s) => !s.publicKey.equals(payer.publicKey))].map((k) =>
@@ -390,7 +422,7 @@ export async function sendSettlementV1(
     { signature, blockhash, lastValidBlockHeight },
     "confirmed",
   );
-  if (value.err) throw new Error(`settlement ${signature} failed: ${JSON.stringify(value.err)}`);
+  if (value.err) throw new Error(`transaction ${signature} failed: ${JSON.stringify(value.err)}`);
   return signature;
 }
 
