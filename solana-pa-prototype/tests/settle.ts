@@ -3,7 +3,7 @@
  * the re-initialization guard, and the rejections that fire before any
  * nullifier is consumed.
  */
-import { AccountMeta, PublicKey, Keypair, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
+import { AccountMeta, Keypair, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
 import { assert } from "chai";
 import { SCHEMA_VERSION } from "../client/constants";
 import { type Fixture, loadFixture, createdCommitmentsOf as commitmentsOf, tamperedTxOf } from "./utils/fixtures";
@@ -28,7 +28,7 @@ import {
 } from "./utils/adapterSuite";
 
 describe("settlement", () => {
-  const { funder, uploadTxData, uploadAndSettle, settleFixtureViaTxData } = useAdapterSuite();
+  const { funder, uploadTxData, uploadAndSettle } = useAdapterSuite();
 
   describe("protocol-adapter (Groth16 batch aggregation E2E)", () => {
     const tx = Buffer.from(fixture.tx_b64, "base64");
@@ -45,22 +45,6 @@ describe("settlement", () => {
       rejected = await loadFixture("batch_groth16_rejected.json");
       rejectedNullifierAccounts = deriveNullifierAccounts(rejected.consumed_nullifiers_b64);
     });
-
-    async function settleViaTxData(
-      payload: Buffer,
-      options?: {
-        nullifierAccounts?: AccountMeta[];
-        newRootMarker?: PublicKey;
-        createdCommitments?: Buffer[];
-      },
-    ) {
-      return uploadAndSettle(
-        await funder.fresh(2),
-        payload,
-        buildSettleRemainingAccounts(options?.nullifierAccounts ?? remainingAccounts),
-        options,
-      );
-    }
 
     it("holds a variable-depth tree whose frontier matches its depth", async () => {
       const state = await program.account.paStateAccount.fetch(paState);
@@ -102,8 +86,7 @@ describe("settlement", () => {
       const txWitness = Buffer.from(fx.tx_b64, "base64");
 
       await assertFails(
-        settleViaTxData(txWitness, {
-          nullifierAccounts: deriveNullifierAccounts(fx.consumed_nullifiers_b64),
+        uploadAndSettle(txWitness, buildSettleRemainingAccounts(deriveNullifierAccounts(fx.consumed_nullifiers_b64)), {
           newRootMarker: DUMMY_ROOT_MARKER,
         }),
         {
@@ -117,8 +100,7 @@ describe("settlement", () => {
       // The adapter calls the verifier router, which calls the verifier the
       // fixture's selector routes to: that verifier rejects the proof.
       await assertFails(
-        settleViaTxData(tamperedTxOf(rejected), {
-          nullifierAccounts: rejectedNullifierAccounts,
+        uploadAndSettle(tamperedTxOf(rejected), buildSettleRemainingAccounts(rejectedNullifierAccounts), {
           newRootMarker: DUMMY_ROOT_MARKER,
         }),
         VERIFIER.rejection,
@@ -128,10 +110,13 @@ describe("settlement", () => {
     it("rejects InvalidProof (garbage aggregation proof bytes)", async () => {
       const fx = await loadFixture("garbage_proof.json");
       await assertFails(
-        settleViaTxData(Buffer.from(fx.tx_b64, "base64"), {
-          nullifierAccounts: deriveNullifierAccounts(fx.consumed_nullifiers_b64),
-          newRootMarker: DUMMY_ROOT_MARKER,
-        }),
+        uploadAndSettle(
+          Buffer.from(fx.tx_b64, "base64"),
+          buildSettleRemainingAccounts(deriveNullifierAccounts(fx.consumed_nullifiers_b64)),
+          {
+            newRootMarker: DUMMY_ROOT_MARKER,
+          },
+        ),
         { program, error: "InvalidProof" },
       );
     });
@@ -139,10 +124,13 @@ describe("settlement", () => {
     it("rejects RiscZeroVerifierSelectorMismatch (a seal under another selector)", async () => {
       const fx = await loadFixture("wrong_selector.json");
       await assertFails(
-        settleViaTxData(Buffer.from(fx.tx_b64, "base64"), {
-          nullifierAccounts: deriveNullifierAccounts(fx.consumed_nullifiers_b64),
-          newRootMarker: DUMMY_ROOT_MARKER,
-        }),
+        uploadAndSettle(
+          Buffer.from(fx.tx_b64, "base64"),
+          buildSettleRemainingAccounts(deriveNullifierAccounts(fx.consumed_nullifiers_b64)),
+          {
+            newRootMarker: DUMMY_ROOT_MARKER,
+          },
+        ),
         { program, error: "RiscZeroVerifierSelectorMismatch" },
       );
     });
@@ -160,7 +148,9 @@ describe("settlement", () => {
       const nextIndexBefore = (await program.account.paStateAccount.fetch(paState)).nextIndex.toNumber();
       const expectedRoot = await predictRootAfterAppend(program, paState, commitmentsOf(fixture));
 
-      await settleViaTxData(tx, { createdCommitments: commitmentsOf(fixture) });
+      await uploadAndSettle(tx, buildSettleRemainingAccounts(remainingAccounts), {
+        createdCommitments: commitmentsOf(fixture),
+      });
 
       // Verify nullifier PDAs exist
       for (const pda of nullifierPdas) {
@@ -189,8 +179,7 @@ describe("settlement", () => {
       const mismatchNullifierAccounts = deriveNullifierAccounts(mismatchFixture.consumed_nullifiers_b64);
 
       await assertFails(
-        settleViaTxData(mismatchTx, {
-          nullifierAccounts: mismatchNullifierAccounts,
+        uploadAndSettle(mismatchTx, buildSettleRemainingAccounts(mismatchNullifierAccounts), {
           newRootMarker: DUMMY_ROOT_MARKER,
         }),
         { program, error: "ForwarderCallOutputMismatch" },
@@ -287,7 +276,7 @@ describe("settlement", () => {
       const nullifierAccounts = deriveNullifierAccounts(fx.consumed_nullifiers_b64);
       const remainingAccounts = buildSettleRemainingAccounts(nullifierAccounts);
 
-      await assertFails(settleFixtureViaTxData(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER }), {
+      await assertFails(uploadAndSettle(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER }), {
         program,
         error: expectedError,
       });

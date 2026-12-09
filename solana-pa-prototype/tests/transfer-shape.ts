@@ -16,7 +16,7 @@ import {
 } from "./utils/adapterSuite";
 
 describe("protocol-adapter (Multi-action transfer-shape settlement)", () => {
-  const { funder, uploadTxData, settleFixtureViaTxData } = useAdapterSuite();
+  const { funder, uploadTxData, uploadAndSettle } = useAdapterSuite();
 
   // Successor of the imported-mainnet-transfer OOM regression: a synthetic
   // three-action transaction at least as large on the wire as the captured
@@ -63,7 +63,7 @@ describe("protocol-adapter (Multi-action transfer-shape settlement)", () => {
     const nextIndexBefore = stateBefore.nextIndex.toNumber();
 
     const nullifierAccounts = deriveNullifierAccounts(fx.consumed_nullifiers_b64);
-    const sig = await settleFixtureViaTxData(payload, nullifierAccounts, {
+    const sig = await uploadAndSettle(payload, nullifierAccounts, {
       createdCommitments: commitmentsOf(fx),
     });
 

@@ -39,6 +39,7 @@ use surfpool_sdk::Pubkey;
 
 use super::live_cluster::{LiveCluster, ensure_registrable};
 use super::runtime::{latest_blockhash, send_planned, send_signed};
+use crate::commitment_tree::{SettledCommitments, checked_from_state};
 use crate::executed::Executed;
 
 /// The Solana protocol adapter, settling each transaction in one v1
@@ -55,7 +56,9 @@ pub struct ProtocolAdapter {
     pub verifier: AdapterVerifier,
     /// The verifier program the router's entry for that verifier names.
     pub verifier_program: Pubkey,
-    pub commitment_tree: FrontierCommitmentTree,
+    /// The commitments the harness's settlements created, which gives the
+    /// paths to them.
+    pub commitment_tree: SettledCommitments,
     /// The forwarders the settled transactions call, which supply each
     /// call's accounts.
     pub forwarders: Forwarders,
@@ -79,19 +82,17 @@ impl ProtocolAdapter {
         let state = read_adapter_state(&rpc, &program).await?;
         let verifier = read_adapter_verifier(&rpc, program, &payer.pubkey()).await?;
         let verifier_program = read_verifier_program(&rpc, &verifier).await?;
-        let adapter = Self {
+        Ok(Self {
             rpc,
             payer,
             program,
             verifier,
             verifier_program,
-            commitment_tree: crate::commitment_tree::from_state(&state)?,
+            commitment_tree: SettledCommitments::new(&state)?,
             forwarders: Forwarders::default(),
             next_upload_id: 0,
             live_cluster: live.then(|| LiveCluster::new(program)),
-        };
-        adapter.ensure_latest_root(&state)?;
-        Ok(adapter)
+        })
     }
 
     /// Refuses `instructions` on a live cluster when one is not on its
@@ -139,17 +140,6 @@ impl ProtocolAdapter {
         Ok(read_adapter_state(&self.rpc, &self.program).await?)
     }
 
-    /// Checks that the tree gives the root the adapter stores.
-    fn ensure_latest_root(&self, state: &PAStateAccount) -> anyhow::Result<()> {
-        let root = self.commitment_tree.root();
-        anyhow::ensure!(
-            root.as_bytes() == state.root,
-            "the tree gives the root {root}, the adapter stores {}",
-            Digest::from_bytes(state.root)
-        );
-        Ok(())
-    }
-
     /// Submits `transaction` the way every submitter does (in one v1
     /// transaction when it fits, otherwise its data uploaded, the settlement,
     /// the upload closed), and returns the settlement as the runtime recorded
@@ -169,7 +159,7 @@ impl ProtocolAdapter {
             },
             latest_blockhash(&self.rpc),
         )?;
-        self.ensure_latest_root(submission.state())?;
+        self.commitment_tree.catch_up(submission.state())?;
 
         let upload_id = self.next_upload_id;
         self.next_upload_id += 1;
@@ -217,16 +207,29 @@ impl ProtocolAdapter {
             }
         };
 
-        self.commitment_tree.add(
-            submission
-                .resources()
-                .created
-                .iter()
-                .copied()
-                .map(Digest::from_bytes),
+        // The root the settlement adds, read from its own events: on a live
+        // cluster the adapter's state may hold another settlement's by now.
+        let created = &submission.resources().created;
+        self.commitment_tree
+            .add(created.iter().copied().map(Digest::from_bytes));
+        let executed = Executed::read(rpc, &signature).await?;
+        let added = executed
+            .cpi_events(&self.program)
+            .filter_map(|data| match settlement_event(data) {
+                Ok(Event::CommitmentTreeRootAdded { root }) => Some(Ok(root)),
+                Ok(_) => None,
+                Err(error) => Some(Err(error)),
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let expected = if created.is_empty() {
+            vec![]
+        } else {
+            vec![self.commitment_tree.root()]
+        };
+        anyhow::ensure!(
+            added == expected,
+            "the settlement added the roots {added:?}, its tree gives {expected:?}"
         );
-        let (state, executed) = futures::try_join!(self.state(), Executed::read(rpc, &signature))?;
-        self.ensure_latest_root(&state)?;
         Ok(Ok(executed))
     }
 
@@ -327,7 +330,7 @@ impl CoreProtocolAdapter for ProtocolAdapter {
     }
 
     async fn commitment_tree(&self) -> anyhow::Result<FrontierCommitmentTree> {
-        crate::commitment_tree::from_state(&self.state().await?)
+        checked_from_state(&self.state().await?)
     }
 
     async fn latest_root(&self) -> anyhow::Result<Digest> {
@@ -649,7 +652,7 @@ mod tests {
                 selector: [1; 4],
             },
             verifier_program: VERIFIER,
-            commitment_tree: FrontierCommitmentTree::new(0, vec![]).unwrap(),
+            commitment_tree: SettledCommitments::empty(),
             forwarders: Forwarders::default(),
             next_upload_id: 0,
             live_cluster: Some(LiveCluster::new(ADAPTER)),
