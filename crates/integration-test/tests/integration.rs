@@ -1,6 +1,7 @@
 //! pa-testkit's chain-agnostic suite against each environment, and the
 //! checks only the Solana adapter's harness makes. Every settlement also
-//! checks that the tree the harness keeps gives the root the adapter stores.
+//! checks the root it adds: the adapter's tree before it, with its
+//! commitments added.
 
 use anchor_lang::Discriminator;
 use anoma_pa_solana_client::generated::protocol_adapter::client::args;
@@ -10,6 +11,7 @@ use anoma_pa_testkit::environment::Refusal;
 use anoma_pa_testkit::fixtures::{ordered, trivial};
 use anoma_pa_testkit::witness::AppData;
 use anoma_pa_testkit::{execute_tx, prove_actions};
+use anoma_rm_risc0::Digest;
 use anyhow::Context;
 use solana_message::VersionedMessage;
 use solana_signer::Signer;
@@ -155,6 +157,95 @@ async fn a_settlement_that_fits_one_transaction_settles_in_it() -> anyhow::Resul
         data[..8] == *args::Execute::DISCRIMINATOR,
         "a settlement that fits one transaction is not settled inline"
     );
+    Ok(())
+}
+
+/// The commitments `tx` creates.
+fn created_commitments(
+    tx: &anoma_pa_testkit::transaction::Transaction,
+) -> anyhow::Result<Vec<Digest>> {
+    let settled =
+        anoma_pa_solana_client::generated::protocol_adapter::types::Transaction::try_from(
+            tx.as_arm(),
+        )?;
+    Ok(
+        anoma_pa_solana_client::settlement::settled_resources(&settled)
+            .created
+            .into_iter()
+            .map(Digest::from_bytes)
+            .collect(),
+    )
+}
+
+/// The harness settles on the tree the adapter holds, not on the one it last
+/// left: a settlement another submitter (on a live cluster, anyone) made in
+/// between does not stop the harness's next one, and the harness still gives
+/// a path to each commitment it created, before and after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_settlement_another_submitter_made_does_not_stop_the_harness() -> anyhow::Result<()> {
+    let mut env = SolanaLocalEnv::setup_bare().await?;
+    let first = prove_actions(&env, &trivial::build_many(1, 82)?).await?;
+    let before = created_commitments(&first)?;
+    env.protocol_adapter.settled(first).await?;
+
+    let other = prove_actions(&env, &trivial::build_many(1, 83)?).await?;
+    let slot = env.protocol_adapter.rpc.get_slot().await?;
+    let plan = env.protocol_adapter.prepare(other).await?.plan_settlement(
+        0,
+        slot + anoma_pa_solana_client::TXDATA_EXPIRY_SLOTS_DEFAULT,
+    )?;
+    anyhow::ensure!(
+        plan.upload.is_none(),
+        "the other submitter's settlement needs an upload: the test needs one that is inline"
+    );
+    let payer = env.protocol_adapter.payer()?.clone();
+    let blockhash = env.protocol_adapter.rpc.get_latest_blockhash().await?;
+    let settlement = solana_transaction::versioned::VersionedTransaction::try_new(
+        VersionedMessage::V1(plan.execute.message(&payer.pubkey(), blockhash)?),
+        &[&*payer],
+    )?;
+    env.protocol_adapter
+        .rpc
+        .send_and_confirm_transaction(&settlement)
+        .await
+        .context("the other submitter's settlement failed")?;
+
+    let next = prove_actions(&env, &trivial::build_many(1, 84)?).await?;
+    let after = created_commitments(&next)?;
+    env.protocol_adapter.settled(next).await?;
+
+    let instance = env.protocol_adapter.instance();
+    let latest = instance.latest_commitment_tree_root().await?;
+    for leaf in before {
+        let root = env
+            .protocol_adapter
+            .commitment_tree
+            .path_to(leaf)?
+            .root(&leaf);
+        println!("commitment {leaf} created before the other settlement: root {root}");
+        anyhow::ensure!(
+            root.as_bytes() != latest
+                && instance
+                    .is_commitment_tree_root_historical(&root.as_bytes().try_into()?)
+                    .await?,
+            "the path to {leaf}, created before the other settlement, leads to {root}, \
+             which is not one of the adapter's earlier roots"
+        );
+    }
+    for leaf in after {
+        let root = env
+            .protocol_adapter
+            .commitment_tree
+            .path_to(leaf)?
+            .root(&leaf);
+        println!("commitment {leaf} created after the other settlement: root {root}");
+        anyhow::ensure!(
+            root.as_bytes() == latest,
+            "the path to {leaf}, created after the other settlement, leads to {root}, not the \
+             adapter's latest root {}",
+            Digest::from_bytes(latest)
+        );
+    }
     Ok(())
 }
 
@@ -336,7 +427,6 @@ async fn refusal_of_two_consumed_naming_an_unknown_root(
     second: ordered::Logic,
 ) -> anyhow::Result<Option<Refusal>> {
     use anoma_pa_testkit::environment::{DeniedLogicRef, ProtocolAdapter as _};
-    use anoma_rm_risc0::Digest;
     use anoma_rm_risc0::constants::PADDING_LOGIC_VK;
 
     let mut env = SolanaLocalEnv::setup_bare().await?;

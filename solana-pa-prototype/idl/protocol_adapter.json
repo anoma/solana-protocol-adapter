@@ -2811,12 +2811,28 @@
       "value": "[204, 29, 47, 131, 132, 69, 219, 122, 236, 67, 29, 249, 238, 138, 135, 31, 64, 231, 170, 94, 6, 79, 192, 86, 99, 62, 248, 198, 15, 171, 123, 6]"
     },
     {
+      "name": "MAX_ALLOWED_EXPIRY",
+      "docs": [
+        "Hard ceiling for `max_expiry_slots` configuration (~7 days at 400ms/slot)."
+      ],
+      "type": "u64",
+      "value": "1512000"
+    },
+    {
       "name": "MAX_EXPIRY_SLOTS",
       "docs": [
         "Default maximum expiry (~24 hours at 400ms/slot)."
       ],
       "type": "u64",
       "value": "216000"
+    },
+    {
+      "name": "MAX_LEAF_COUNT",
+      "docs": [
+        "The most leaves the commitment tree holds, 2^32 = 4,294,967,296."
+      ],
+      "type": "u64",
+      "value": "4294967296"
     },
     {
       "name": "MIN_ALLOWED_EXPIRY",
@@ -2843,6 +2859,20 @@
       "value": "[110, 117, 108, 108, 105, 102, 105, 101, 114]"
     },
     {
+      "name": "PADDING_LEAF_BYTES",
+      "docs": [
+        "arm-risc0's `PADDING_LEAF`, `sha256(\"EMPTY\")`: the root of a Merkle tree",
+        "without entries."
+      ],
+      "type": {
+        "array": [
+          "u8",
+          32
+        ]
+      },
+      "value": "[204, 29, 47, 131, 132, 69, 219, 122, 236, 67, 29, 249, 238, 138, 135, 31, 64, 231, 170, 94, 6, 79, 192, 86, 99, 62, 248, 198, 15, 171, 123, 6]"
+    },
+    {
       "name": "PA_STATE_SEED",
       "type": "bytes",
       "value": "[112, 97, 95, 115, 116, 97, 116, 101]"
@@ -2863,14 +2893,6 @@
       ],
       "type": "u8",
       "value": "5"
-    },
-    {
-      "name": "SEVEN_DAYS_SLOTS",
-      "docs": [
-        "Hard ceiling for `max_expiry_slots` configuration (~7 days at 400ms/slot)."
-      ],
-      "type": "u64",
-      "value": "1512000"
     },
     {
       "name": "TX_DATA_SEED",

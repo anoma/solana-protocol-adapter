@@ -4,7 +4,7 @@
  */
 import * as anchor from "@anchor-lang/core";
 import { assert } from "chai";
-import { MIN_ALLOWED_EXPIRY, SEVEN_DAYS_SLOTS } from "../client/constants";
+import { MIN_ALLOWED_EXPIRY, MAX_ALLOWED_EXPIRY } from "../client/constants";
 import { assertFails } from "./utils/helpers";
 import { program, paState, setExpiryBounds, useAdapterSuite } from "./utils/adapterSuite";
 
@@ -36,8 +36,8 @@ describe("protocol-adapter (update_expiry_config) @localnet", () => {
     await assertFails(setExpiryBounds(MIN_ALLOWED_EXPIRY - 1, 1000), { program, error: "InvalidExpiryConfig" });
   });
 
-  it("rejects max > SEVEN_DAYS_SLOTS", async () => {
-    await assertFails(setExpiryBounds(50, SEVEN_DAYS_SLOTS + 1), { program, error: "InvalidExpiryConfig" });
+  it("rejects max > MAX_ALLOWED_EXPIRY", async () => {
+    await assertFails(setExpiryBounds(50, MAX_ALLOWED_EXPIRY + 1), { program, error: "InvalidExpiryConfig" });
   });
 
   it("rejects wrong authority", async () => {

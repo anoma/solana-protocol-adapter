@@ -14,13 +14,12 @@ import {
   deriveNullifierAccounts,
   buildSettleRemainingAccounts,
   cpiEventsOf,
-  settleFromTxDataBuilder,
   useAdapterSuite,
 } from "./utils/adapterSuite";
 import { type Fixture, loadFixture } from "./utils/fixtures";
 
 describe("protocol-adapter (kind tree root) @localnet", () => {
-  const { funder, uploadTxData, settleFixture } = useAdapterSuite();
+  const { funder, uploadAndSettle, settleFixture } = useAdapterSuite();
   let fixture: Fixture;
 
   // Mirrors pa-evm's setKindTreeRoot: owner-only, zero rejected,
@@ -48,19 +47,12 @@ describe("protocol-adapter (kind tree root) @localnet", () => {
   // fixture. The root check precedes every other check on the
   // instance, so a transaction it accepts reaches nullifier creation and
   // fails there, and one it refuses fails with UnacceptedKindTreeRoot.
-  const resettleFixture = async (submitted: Fixture = fixture) => {
-    const authority = await funder.fresh(2);
-    const { uploadId, txData } = await uploadTxData(authority, Buffer.from(submitted.tx_b64, "base64"));
-    return settleFromTxDataBuilder(
-      authority.publicKey,
-      uploadId,
-      txData,
-      DUMMY_ROOT_MARKER,
+  const resettleFixture = (submitted: Fixture = fixture) =>
+    uploadAndSettle(
+      Buffer.from(submitted.tx_b64, "base64"),
       buildSettleRemainingAccounts(deriveNullifierAccounts(submitted.consumed_nullifiers_b64)),
-    )
-      .signers([authority])
-      .rpc();
-  };
+      { newRootMarker: DUMMY_ROOT_MARKER },
+    );
 
   it("rejects set_kind_tree_root from a non-authority signer", async () => {
     const stranger = await funder.fresh(1);

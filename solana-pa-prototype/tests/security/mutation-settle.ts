@@ -24,7 +24,7 @@ function truncate(buf: Buffer, len: number): Buffer {
 }
 
 describe("Security: mutation-based settle tests", () => {
-  const { funder, settleFixtureViaTxData } = useAdapterSuite();
+  const { funder, uploadAndSettle } = useAdapterSuite();
 
   const validTx = Buffer.from(fixture.tx_b64, "base64");
   const nullifierAccounts = deriveNullifierAccounts(fixture.consumed_nullifiers_b64);
@@ -36,7 +36,7 @@ describe("Security: mutation-based settle tests", () => {
 
   /** Upload `payload` to TxData and settle it: full-size payloads exceed an inline `execute`. */
   const settleUploaded = (payload: Buffer, remainingAccounts: AccountMeta[]) =>
-    settleFixtureViaTxData(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER });
+    uploadAndSettle(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER });
 
   // --- Empty / truncated payloads ---
 

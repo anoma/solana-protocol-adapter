@@ -62,8 +62,9 @@ Commands:
                          upgrade authority that is not the program's PDA).
                          Spec files (paths under tests/) restrict the run to
                          them.
-  build-dev [--no-idl]   Build all programs (dev-teardown enabled), no deploy
-  build-release          Build the production binaries, no deploy (verifies
+  anchor-build           Build all programs (dev-teardown enabled, no IDL),
+                         no deploy: a compile check
+  release-build          Build the production binaries, no deploy (verifies
                          each production IDL is its development IDL minus
                          the declared dev-only instructions)
   idl-write              Write the committed IDLs: the PA's production IDL to
@@ -76,7 +77,7 @@ Commands:
                          for the TypeScript (installs the locked packages)
   clippy                 Lint every program, and each one with dev features
                          again with them enabled
-  unit-test              The Rust unit tests (cargo test --workspace) at the
+  test                   The Rust unit tests (cargo test --workspace) at the
                          local addresses, then the adapter's event signature
                          and IDL seed tests, which need its idl-build feature
   verify-build [--cluster <c>]
@@ -106,8 +107,8 @@ Commands:
                          wrap/transfer/unwrap)
   fixture-gen-lint       fixture-gen's format check, and clippy, warnings
                          denied
-  fixture-gen-test       fixture-gen's tests, in risc0's dev mode (guests
-                         execute, nothing is proven)
+  fixture-gen-test       fixture-gen's tests (mock proving: circuits
+                         constrained natively, nothing is proven)
   validator              Start the local test validator (RISC0 verifier stack
                          and Program Metadata program copied from devnet,
                          marker fixtures preloaded)
@@ -141,7 +142,6 @@ any other.
                    default: pass --url or set DEVNET_RPC_URL / MAINNET_RPC_URL
                    (the operator's RPC provider, never the public endpoint).
                    With --cluster, and for refresh-devnet-programs.
-  --no-idl         build-dev: skip IDL generation (faster compile check)
   --dev-teardown   deploy/upgrade: build with the dev-teardown feature
                    (close_markers_batch enabled). Localnet only.
   --mode <m>       anchor-test: real runs the suite against Groth16 fixtures and
@@ -170,7 +170,6 @@ TARGET=""
 CLUSTER=""
 WALLET_OVERRIDE=""
 RPC_OVERRIDE=""
-NO_IDL=false
 DEV_TEARDOWN=false
 CHECK=false
 E2E=false
@@ -195,13 +194,13 @@ declare -A COMMAND_FLAGS=(
   [balance]="$CLUSTER_FLAGS"
   [anchor-test]="${CLUSTER_FLAGS} --mode"
   [verify-build]="$CLUSTER_FLAGS"
-  [build-dev]="--no-idl"
-  [build-release]=""
+  [anchor-build]=""
+  [release-build]=""
   [idl-write]=""
   [idl-check]=""
   [fmt]=""
   [clippy]=""
-  [unit-test]=""
+  [test]=""
   [upgrade-check]="--wallet"
   [harness-programs]="--check"
   [harness-lint]=""
@@ -236,10 +235,6 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "❌ --url requires a value" >&2; exit 1; }
       RPC_OVERRIDE="$2"
       shift 2
-      ;;
-    --no-idl)
-      NO_IDL=true
-      shift
       ;;
     --dev-teardown)
       DEV_TEARDOWN=true
@@ -372,7 +367,25 @@ get_wallet_pubkey() {
 
 get_balance() {
   # Returns numeric SOL balance (e.g. "3.5")
-  solana balance --keypair "$WALLET" --url "$RPC_URL" | awk '{print $1}'
+  solana balance --keypair "$WALLET" --url "$RPC_URL" --output json | jq -r '.lamports / 1e9'
+}
+
+# The account at <address> as the RPC's getAccountInfo gives it (JSON), or
+# "null" when no account exists there; a failed request exits. Callers test
+# its status explicitly: it runs in conditions, where set -e does not apply.
+account_info() {
+  local address="$1" request response
+  request="$(jq -cn --arg address "$address" \
+    '{jsonrpc: "2.0", id: 1, method: "getAccountInfo", params: [$address, {encoding: "base64", commitment: "confirmed"}]}')"
+  if ! response="$(curl -fsS "$RPC_URL" -H 'Content-Type: application/json' -d "$request")"; then
+    echo "❌ getAccountInfo ${address} failed" >&2
+    exit 1
+  fi
+  if ! jq -e 'has("result")' <<<"$response" >/dev/null; then
+    echo "❌ getAccountInfo ${address} failed: ${response}" >&2
+    exit 1
+  fi
+  jq -c '.result.value' <<<"$response"
 }
 
 ensure_balance() {
@@ -392,16 +405,17 @@ ensure_balance() {
 }
 
 # True when <program_id> is a program on the cluster, false when no account
-# exists there; any other failure (an unreachable RPC) exits.
+# exists there; an account there that is no program, or a failed read, exits.
 is_deployed() {
-  local program_id="$1" out
-  if out="$(solana program show "$program_id" --url "$RPC_URL" 2>&1)"; then
-    return 0
-  fi
-  if [[ "$out" == "Error: Unable to find the account ${program_id}" ]]; then
+  local program_id="$1" info
+  info="$(account_info "$program_id")" || exit 1
+  if [[ "$info" == null ]]; then
     return 1
   fi
-  echo "❌ solana program show ${program_id} failed: ${out}" >&2
+  if jq -e '.executable' <<<"$info" >/dev/null; then
+    return 0
+  fi
+  echo "❌ ${program_id} on ${CLUSTER} is an account but no program" >&2
   exit 1
 }
 
@@ -436,7 +450,7 @@ extend_program_data_if_needed() {
   local program_id="$2"
   is_deployed "$program_id" || return 0
   local current_len new_len shortfall
-  current_len="$(solana program show "$program_id" --url "$RPC_URL" | awk '/^Data Length:/ {print $3}')"
+  current_len="$(solana program show "$program_id" --url "$RPC_URL" --output json | jq -r '.dataLen')"
   [[ "$current_len" =~ ^[0-9]+$ ]] || { echo "❌ Could not read the data length of ${program_id}" >&2; exit 1; }
   new_len="$(stat -c %s "target/deploy/${name}.so")"
   (( new_len > current_len )) || return 0
@@ -504,9 +518,9 @@ upgrade_through_program() {
   program_id="$(get_program_id "$name")"
   extend_program_data_if_needed "$name" "$program_id"
   echo "Writing ${name}'s code to a buffer..."
-  output="$(solana program write-buffer "target/deploy/${name}.so" --keypair "$WALLET" --url "$RPC_URL")"
+  output="$(solana program write-buffer "target/deploy/${name}.so" --keypair "$WALLET" --url "$RPC_URL" --output json)"
   echo "$output"
-  buffer="$(awk '/^Buffer:/ {print $2}' <<<"$output")"
+  buffer="$(jq -r '.buffer // empty' <<<"$output")"
   if [[ -z "$buffer" ]]; then
     echo "❌ solana program write-buffer printed no buffer address" >&2
     exit 1
@@ -778,18 +792,14 @@ cmd_status() {
   echo ""
 
   # PAState PDA
-  local pa_pid pa_state_addr out
+  local pa_pid pa_state_addr pa_state
   pa_pid="$(get_program_id "protocol_adapter")"
-  pa_state_addr="$(solana find-program-derived-address "$pa_pid" string:pa_state --url "$RPC_URL" | awk 'NR == 1 { print $1 }')"
-  if [[ -n "$pa_state_addr" ]]; then
-    if out="$(solana account "$pa_state_addr" --url "$RPC_URL" 2>&1)"; then
-      echo "PAState PDA: ✅ initialized — ${pa_state_addr}"
-    elif [[ "$out" == "Error: AccountNotFound: pubkey=${pa_state_addr}" ]]; then
-      echo "PAState PDA: not initialized — ${pa_state_addr}"
-    else
-      echo "❌ solana account ${pa_state_addr} failed: ${out}" >&2
-      exit 1
-    fi
+  pa_state_addr="$(solana find-program-derived-address "$pa_pid" string:pa_state --output json | jq -r '.address')"
+  pa_state="$(account_info "$pa_state_addr")" || exit 1
+  if [[ "$pa_state" == null ]]; then
+    echo "PAState PDA: not initialized — ${pa_state_addr}"
+  else
+    echo "PAState PDA: ✅ initialized — ${pa_state_addr}"
   fi
 }
 
@@ -1116,15 +1126,11 @@ cd "$PROJECT_DIR"
 load_program_ids "${CLUSTER:-localnet}"
 
 case "$COMMAND" in
-  build-dev)
+  anchor-build)
     require_cmd anchor
-    if [[ "$NO_IDL" == "true" ]]; then
-      build_programs_dev noidl
-    else
-      build_programs_dev
-    fi
+    build_programs_dev noidl
     ;;
-  build-release)
+  release-build)
     require_cmd anchor
     require_cmd node
     build_programs_release
@@ -1148,7 +1154,7 @@ case "$COMMAND" in
     require_cmd node
     cmd_clippy
     ;;
-  unit-test)
+  test)
     require_cmd cargo
     cargo test --workspace
     cargo test -p protocol-adapter --features idl-build --test event_signature
@@ -1200,7 +1206,7 @@ case "$COMMAND" in
     ;;
   fixture-gen-test)
     require_cmd cargo
-    RISC0_DEV_MODE=1 cargo test --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml"
+    cargo test --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml"
     ;;
   lock-check)
     require_cmd cargo

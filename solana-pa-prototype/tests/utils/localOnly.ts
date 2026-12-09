@@ -8,7 +8,7 @@
  * or mainnet; there, it is done by hand (docs/OPERATIONS.md).
  */
 import { Program } from "@anchor-lang/core";
-import { Connection, PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { AccountInfo, Connection, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { ProtocolAdapter } from "../../target/types/protocol_adapter";
 import { BPF_LOADER_UPGRADEABLE, deriveProgramDataPda, derivePaStatePda } from "../../client/pda";
 
@@ -97,20 +97,28 @@ export function localCloseMarkersBatch(program: Program<ProtocolAdapter>, author
 /**
  * Close every marker account (the zero-byte nullifier and root markers) the
  * adapter owns, in batches, as `authority`: the provider wallet, which must
- * be the adapter's owner, on a paused adapter. Returns how many
- * were closed.
+ * be the adapter's owner, on a paused adapter. Returns the markers it
+ * closed and the signatures of the closes.
  */
-export async function localCloseAllMarkers(program: Program<ProtocolAdapter>, authority: PublicKey): Promise<number> {
+export async function localCloseAllMarkers(
+  program: Program<ProtocolAdapter>,
+  authority: PublicKey,
+): Promise<{ markers: { pubkey: PublicKey; account: AccountInfo<Buffer> }[]; signatures: string[] }> {
   assertLocalValidator(program.provider.connection);
-  const markers = await program.provider.connection.getProgramAccounts(program.programId, {
-    filters: [{ dataSize: 0 }],
-  });
+  const markers = [
+    ...(await program.provider.connection.getProgramAccounts(program.programId, {
+      filters: [{ dataSize: 0 }],
+    })),
+  ];
+  const signatures: string[] = [];
   for (const batch of chunks(markers, BATCH_SIZE)) {
-    await localCloseMarkersBatch(
-      program,
-      authority,
-      batch.map(({ pubkey }) => pubkey),
-    ).rpc();
+    signatures.push(
+      await localCloseMarkersBatch(
+        program,
+        authority,
+        batch.map(({ pubkey }) => pubkey),
+      ).rpc(),
+    );
   }
-  return markers.length;
+  return { markers, signatures };
 }

@@ -26,9 +26,16 @@ async function main() {
 
   const [paState] = derivePaStatePda(program.programId);
 
-  // Idempotent: skip if PAState already exists.
-  if (await program.account.paStateAccount.fetchNullable(paState)) {
-    console.log("PAState already initialized, skipping.");
+  // Idempotent: an adapter already initialized with this owner is done; one
+  // with another owner is not the deployment asked for.
+  const existing = await program.account.paStateAccount.fetchNullable(paState);
+  if (existing) {
+    if (!existing.owner.equals(owner)) {
+      throw new Error(
+        `PAState ${paState.toBase58()} is already initialized with owner ${existing.owner.toBase58()}, not ${owner.toBase58()}`,
+      );
+    }
+    console.log(`PAState already initialized with owner ${owner.toBase58()}, skipping.`);
     return;
   }
 

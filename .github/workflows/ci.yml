@@ -96,13 +96,13 @@ jobs:
 
       - name: Run tests
         working-directory: ./solana-pa-prototype
-        run: ./scripts/ops.sh unit-test
+        run: ./scripts/ops.sh test
 
   # The workspaces of their own besides the programs: the integration-test
   # harness (crates/integration-test; its local tests on surfpool, its e2e
   # cases need a prover: ops.sh harness-test --e2e) and fixture-gen
   # (tools/fixture-gen, which generates every committed fixture; its tests
-  # execute guests in risc0's dev mode, so they need no prover). For each, its
+  # prove with the mock prover, so they need no prover). For each, its
   # format check, clippy and tests.
   workspaces:
     name: ${{ matrix.name }}

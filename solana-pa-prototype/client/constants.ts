@@ -34,8 +34,12 @@ export const SCHEMA_VERSION = idlNumber(paIdl, "SCHEMA_VERSION");
 /** Seed of a program's upgrade authority PDA, through which only the program upgrades itself. */
 export const UPGRADE_AUTHORITY_SEED = idlBytes(paIdl, "UPGRADE_AUTHORITY_SEED");
 export const EMPTY_KIND_TREE_ROOT = idlBytes(paIdl, "EMPTY_KIND_TREE_ROOT");
+/** arm-risc0's `PADDING_LEAF`, `sha256("EMPTY")`: the root of the empty commitment tree. */
+export const PADDING_LEAF_BYTES = idlBytes(paIdl, "PADDING_LEAF_BYTES");
+/** The most leaves the commitment tree holds. */
+export const MAX_LEAF_COUNT = BigInt(idlNumber(paIdl, "MAX_LEAF_COUNT"));
 export const MIN_ALLOWED_EXPIRY = idlNumber(paIdl, "MIN_ALLOWED_EXPIRY");
-export const SEVEN_DAYS_SLOTS = idlNumber(paIdl, "SEVEN_DAYS_SLOTS");
+export const MAX_ALLOWED_EXPIRY = idlNumber(paIdl, "MAX_ALLOWED_EXPIRY");
 
 // Block-time forwarder
 export const RESULT_LT = idlNumber(blockTimeForwarderIdl, "RESULT_LT");

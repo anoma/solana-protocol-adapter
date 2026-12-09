@@ -8,29 +8,29 @@ publish = false
 anyhow = "1.0"
 # Merkle paths over the adapter's tree, as integrators derive them.
 anoma-pa-solana-client = { version = "0.15.0", default-features = false, features = ["arm"] }
-arm = { package = "anoma-rm-risc0", version = "=2.0.0", default-features = false, features = ["aggregation", "prove"] }
+arm = { package = "anoma-rm-risc0", version = "=2.0.0", default-features = false, features = ["aggregation"] }
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 # The Anchor release solana-pa-prototype/Cargo.toml pins.
 anchor-lang = "1.2.2"
-# Must match anoma-rm-risc0 2.0.0, which encodes Transaction with bincode 1.3.
-bincode = "1.3.3"
 hex = "0.4"
 # anoma-rm-risc0's Scalar/AffinePoint types; it pins the version (=0.13.3).
 k256 = "0.13"
+# The passthrough witness's risc0 words.
 risc0-zkvm = "3.1.0"
-# The pass-through logic the fixtures' external calls ride on.
+# The pass-through logic the fixtures' external calls ride on, and the
+# provers: local (mock seal), e2e (the workers queue), prove (risc0 in-process).
 anoma-pa-testkit = { git = "https://github.com/anoma/pa-testkit", rev = "3d20016a956d8b75433d0ef2804768d7c07868d6", default-features = false, features = [
   "fixtures",
+  "local",
+  "e2e",
+  "prove",
 ] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 block-time-forwarder = { path = "../../programs/block-time-forwarder", default-features = false, features = ["no-entrypoint"] }
 test-forwarder = { path = "../../programs/test-forwarder", default-features = false, features = ["no-entrypoint"] }
 solana-pa = { package = "protocol-adapter", path = "../../programs/solana-pa-prototype", default-features = false, features = ["no-entrypoint"] }
-heliax-ap-orchestrator-sdk = "0.18.0"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
-# Concurrent proof dispatch through the queue (try_join!, try_join_all).
-futures = "0.3"
 
 [workspace]

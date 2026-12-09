@@ -5,7 +5,7 @@
 //! cryptography: it accepts a "proof" iff `pi_c[..32]` equals the risc0
 //! receipt-claim digest for `(image_id, journal_digest)`, the claim the real
 //! verifier's public inputs commit to. This lets integration tests settle
-//! transactions whose seals were produced without proving (RISC0 dev mode).
+//! transactions whose seals were produced without proving (a mock prover).
 //!
 //! The router dispatches to this program via a synthetic `VerifierEntry`
 //! account (selector 0xffffffff) preloaded at test-validator genesis. A PA
