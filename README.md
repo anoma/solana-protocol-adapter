@@ -83,7 +83,8 @@ entry point for one fixture.
 | `./scripts/dev.sh idl-write` / `idl-check` | Write the production IDLs: the adapter's to `solana-pa-prototype/idl/protocol_adapter.json` (the IDL every release tag holds) and the test forwarder's to `crates/integration-test/idls/test_forwarder.json` (the harness's bindings of it); `idl-check` fails when a committed file is not a fresh production build's IDL (CI runs it) |
 | `./scripts/dev.sh ops-flags-test` | Check that `scripts/ops.sh` refuses every flag and argument a command does not take and accepts the ones it does (no build, no network; CI runs it) |
 | `./scripts/dev.sh lock-check` / `lock-sync` | Check that each Cargo.lock is its manifests' resolution and the lockfiles agree on shared dependencies / re-lock them to the manifests |
-| `./scripts/dev.sh update-deps` | Regenerate `yarn.lock` |
+| `./scripts/dev.sh node-modules-test` | Check that the scripts' node modules install refuses a `yarn.lock` that `package.json` disagrees with and leaves it unchanged (no network; CI runs it) |
+| `./scripts/dev.sh update-deps` | Regenerate `yarn.lock`, the only command that changes it (every other command installs it as committed and fails when it cannot) |
 | `./scripts/dev.sh coverage` | Unit-test line coverage |
 | `./scripts/dev.sh clean` | Remove local validator/test artifacts |
 | `./scripts/dev.sh shell` / `run <cmd>` | Interactive Nix shell / one command in it |
