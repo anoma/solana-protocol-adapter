@@ -1195,7 +1195,7 @@ case "$COMMAND" in
     ;;
   fixture-gen-lint)
     require_cmd cargo
-    cargo fmt --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml" -- --check
+    cargo fmt --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml" --all -- --check
     cargo clippy --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml" --all-targets -- -D warnings
     ;;
   fixture-gen-test)
