@@ -1,23 +1,20 @@
 /**
- * The adapter upgraded in place across a state-layout change, as pa-evm's
- * UUPS proxy is upgraded to an implementation with other immutables: its
- * validator starts on the build deployed on devnet
- * (tests/fixtures/previous/protocol_adapter.so, state schema 4, which stored
- * the verifier router and selector at initialize). That build settles
- * through the verifier it stored, denies logic refs, retunes its expiry
- * bounds and pauses. The owner upgrades it through its own `upgrade` to this
- * build, which takes the router and selector from the build, and
- * `migrate_state` brings the state to schema 5, after which the owner runs
- * it, settling through the build's verifier, and upgrades it as before.
+ * The adapter upgraded in place, as pa-evm's UUPS proxy is upgraded to a new
+ * implementation: its validator starts on the build deployed on devnet
+ * (tests/fixtures/previous/protocol_adapter.so, state schema 5). That build
+ * settles, denies logic refs, retunes its expiry bounds and pauses. The owner
+ * upgrades it through its own `upgrade` to this build, which reads the same
+ * layout: it runs on the state the previous build wrote, settling and
+ * denying, and upgrades as before.
  */
 import { BN, Idl, Program } from "@anchor-lang/core";
 import { SystemProgram } from "@solana/web3.js";
 import { assert } from "chai";
 import { readFileSync } from "fs";
-import { PREVIOUS_SCHEMA_VERSION, SCHEMA_VERSION } from "../../client/constants";
+import { SCHEMA_VERSION } from "../../client/constants";
 import {
   denyLogicRefs,
-  migrateState,
+  initializeAdapter,
   pauseAdapter,
   setKindTreeRoot,
   unpauseAdapter,
@@ -25,11 +22,9 @@ import {
 } from "../../client/instructions";
 import { VERIFIER_ROUTER_ID, getRouterPda, getVerifierEntryPda } from "../../client/verifier";
 import { createdCommitmentsOf, loadPreviousFixture, parseSelectorFromFixture } from "../utils/fixtures";
-import { assertFails, randomRef, sendSettlementV1, uploadTxData } from "../utils/helpers";
+import { randomRef, sendSettlementV1, uploadTxData } from "../utils/helpers";
 import { predictRootMarkerPda } from "../utils/merkle";
 import {
-  PROOF_SELECTOR,
-  cpiEventsOf,
   deriveNullifierAccounts,
   paState,
   program,
@@ -47,37 +42,34 @@ const previous: Program<any> = new Program(
 );
 
 /**
- * The fixture the previous build settles, and the verifier it is initialized
- * with: the one the router routes the fixture's selector to.
+ * The fixture the previous build settles, and the verifier entry of the
+ * selector that build compiles in, which the fixture is proven for.
  */
 const previousFixture = loadPreviousFixture("batch_groth16_transfer_shape.json");
 const previousSelector = parseSelectorFromFixture(previousFixture.selector);
 const previousVerifierEntry = getVerifierEntryPda(previousSelector)[0];
 
-describe("protocol-adapter (upgraded in place from schema 4)", () => {
+describe("protocol-adapter (upgraded in place from the deployed build)", () => {
   const { funder, settleUnsettledFixture } = useAdapterSuite({ initialize: false });
   const wallet = provider.wallet.publicKey;
   const deniedConsumed = randomRef();
   const deniedCreated = randomRef();
   let stateBefore: any;
+  let bytesBefore: Buffer;
 
-  it("initializes the previous build with the verifier it stores", async () => {
-    await previous.methods
-      .initialize(wallet, VERIFIER_ROUTER_ID, Array.from(previousSelector))
-      .accountsPartial({
-        paState,
-        verifierEntry: previousVerifierEntry,
-        payer: wallet,
-        systemProgram: SystemProgram.programId,
-      })
+  it("initializes the previous build", async () => {
+    // The IDL derives the verifier entry from the release's selector; the
+    // mock suite's previous build compiles in the mock verifier's instead.
+    await initializeAdapter(previous as any, wallet, wallet)
+      .accountsPartial({ verifierEntry: previousVerifierEntry })
       .rpc();
     const bytes = (await provider.connection.getAccountInfo(paState))!.data;
-    assert.equal(bytes[8], PREVIOUS_SCHEMA_VERSION, "the previous build writes the previous schema version");
+    assert.equal(bytes[8], SCHEMA_VERSION, "the previous build writes this build's schema version");
   });
 
   // The previous build settles, denies, retunes and pauses, so the state
-  // carries a grown tree, both denylists and non-default bounds into the
-  // migration. The transaction makes no external call.
+  // carries a grown tree, both denylists and non-default bounds across the
+  // upgrade. The transaction makes no external call.
   it("builds history through the previous build", async () => {
     const authority = await funder.fresh(2);
     const { uploadId, txData } = await uploadTxData(
@@ -89,7 +81,7 @@ describe("protocol-adapter (upgraded in place from schema 4)", () => {
     // The previous build's own settlement instruction; the v1 transaction's
     // header carries the compute budget and heap frame.
     const settle = await previous.methods
-      .settleFromTxdata(uploadId)
+      .executeFromTxdata(uploadId)
       .accountsPartial({
         paState,
         txData,
@@ -118,7 +110,8 @@ describe("protocol-adapter (upgraded in place from schema 4)", () => {
       .accountsPartial({ paState, authority: wallet })
       .rpc();
     await pauseAdapter(previous as any, wallet).rpc();
-    stateBefore = await (previous.account as any).paStateAccount.fetch(paState);
+    bytesBefore = (await provider.connection.getAccountInfo(paState))!.data;
+    stateBefore = previous.coder.accounts.decode("paStateAccount", bytesBefore);
     assert.equal(
       stateBefore.nextIndex.toNumber(),
       createdCommitmentsOf(previousFixture).length,
@@ -131,58 +124,14 @@ describe("protocol-adapter (upgraded in place from schema 4)", () => {
       upgradeAdapter(previous as any, wallet, buffer, spill),
     ));
 
-  // Every instruction that reads the state refuses the previous layout. Here
-  // the typed load itself fails (AccountDidNotDeserialize): where this
-  // layout reads `paused`, the previous one holds the stored selector's
-  // first byte, which is not a bool, so nothing misreads the account.
-  it("refuses an owner-only instruction before the state is migrated", () =>
-    assertFails(setKindTreeRoot(program, wallet, Array.from(stateBefore.kindTreeRoot)).rpc(), {
-      program,
-      error: "AccountDidNotDeserialize",
-      account: "pa_state",
-    }));
-
-  // Only the owner migrates, as only the EVM proxy's owner calls
-  // upgradeToAndCall.
-  it("rejects the migration from anyone but the owner", async () => {
-    const stranger = await funder.fresh(1);
-    await assertFails(migrateState(program, stranger.publicKey).signers([stranger]).rpc(), {
-      program,
-      error: "OwnableUnauthorizedAccount",
-    });
+  it("reads the state the previous build wrote, which the upgrade leaves as it was", async () => {
+    const bytes = (await provider.connection.getAccountInfo(paState))!.data;
+    assert.isTrue(bytes.equals(bytesBefore), "the upgrade leaves the state account's bytes as they were");
+    const state = program.coder.accounts.decode("paStateAccount", bytes);
+    assert.equal(JSON.stringify(state), JSON.stringify(stateBefore), "this build reads every field as written");
   });
 
-  it("migrates the state in place, keeping every field but the router and selector", async () => {
-    const sig = await migrateState(program, wallet).rpc();
-    const { events } = await cpiEventsOf(sig);
-    // As OpenZeppelin's `reinitializer(n)`, the migration announces the
-    // version it brought the state to.
-    assert.deepEqual(
-      events.map((e) => [e.name, e.data.version.toNumber()]),
-      [["initialized", SCHEMA_VERSION]],
-      "the migration announces the new schema version with Initialized",
-    );
-
-    const state: any = await program.account.paStateAccount.fetch(paState);
-    assert.equal(state.schemaVersion, SCHEMA_VERSION, "the state is in this build's layout");
-    const { schemaVersion: _before, verifierRouter, proofSelector, ...carried } = stateBefore;
-    assert.equal(verifierRouter.toBase58(), VERIFIER_ROUTER_ID.toBase58(), "the previous build stored the router");
-    assert.deepEqual(Buffer.from(proofSelector), previousSelector, "and its selector");
-    const { schemaVersion: _after, ...kept } = state;
-    assert.equal(JSON.stringify(kept), JSON.stringify(carried), "every other field carries over");
-  });
-
-  it("rejects migrating twice", () =>
-    assertFails(migrateState(program, wallet).rpc(), { program, error: "NotPreviousSchema" }));
-
-  // The build's verifier replaces the one the previous build stored, as an
-  // upgrade to an implementation with other immutables does on EVM.
-  it("verifies with the build's router and selector", async () => {
-    assert.equal((await program.methods.riscZeroVerifierRouter().view()).toBase58(), VERIFIER_ROUTER_ID.toBase58());
-    assert.deepEqual(Buffer.from(await program.methods.riscZeroVerifierSelector().view()), PROOF_SELECTOR);
-  });
-
-  it("runs under its owner: unpauses, settles through the build's verifier and denies", async () => {
+  it("runs under its owner: unpauses, settles and denies", async () => {
     await unpauseAdapter(program, wallet).rpc();
     await settleUnsettledFixture("batch_groth16_v2.json");
     const deprecated = randomRef();

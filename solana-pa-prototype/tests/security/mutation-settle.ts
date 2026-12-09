@@ -90,7 +90,7 @@ describe("Security: mutation-based settle tests", () => {
     assertFails(settleUploaded(validTx, []), { program, error: "InvalidTransactionData" }));
 
   // The first remaining account is read as the consumed resource's nullifier
-  // marker, before any forwarder segment (UnregisteredForwarder is settle.ts's).
+  // marker, before any forwarder segment (ForwarderProgramMismatch is settle.ts's).
   it("rejects settlement with random remaining accounts", () => {
     const randomAccounts = Array.from({ length: 3 }, () => ({
       pubkey: Keypair.generate().publicKey,

@@ -9,7 +9,6 @@ fn make_txdata(capacity: usize, expires_slot: u64) -> TxDataAccount {
     TxDataAccount {
         bump: 0,
         authority: Pubkey::default(),
-        refund: Pubkey::default(),
         written_len: 0,
         expires_slot,
         payload: vec![0u8; capacity],

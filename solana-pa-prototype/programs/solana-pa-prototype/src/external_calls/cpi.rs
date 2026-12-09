@@ -93,7 +93,7 @@ impl<'a, 'info> ForwarderSegments<'a, 'info> {
             }
             let (segment, rest) = self.accounts.split_at(seg_len);
             if segment[0].key != &Pubkey::new_from_array(call.program_id) {
-                return Err(PAError::UnregisteredForwarder.into());
+                return Err(PAError::ForwarderProgramMismatch.into());
             }
             events.emit(&execute_forwarder_call(logic_ref, call, segment)?)?;
             self.accounts = rest;

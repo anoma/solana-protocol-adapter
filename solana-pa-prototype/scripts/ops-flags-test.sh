@@ -58,7 +58,7 @@ for command in deploy upgrade idl-publish; do
 done
 expect "$NO_CLUSTER" deploy pa --dev-teardown --cluster nowhere
 expect "$NO_CLUSTER" upgrade --dev-teardown --cluster nowhere
-for command in init set-kind-tree-root deny-logic-refs migrate-state pause unpause status balance verify-build; do
+for command in init set-kind-tree-root deny-logic-refs pause unpause status balance verify-build; do
   expect "$NO_CLUSTER" "$command" --cluster nowhere --wallet w.json --url http://127.0.0.1:1
 done
 expect "$NO_CLUSTER" anchor-test tests/settle.ts --mode real --cluster nowhere --wallet w.json --url http://127.0.0.1:1

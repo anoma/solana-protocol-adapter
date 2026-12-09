@@ -315,7 +315,6 @@ mod tests {
                 instance.update_expiry_config_ix(&KEY, 1, 2),
             ),
             ("upgrade", instance.upgrade_ix(&KEY, &KEY, &KEY)),
-            ("migrate_state", instance.migrate_state_ix(&KEY)),
         ] {
             refused(&cluster, ix, &format!("protocol_adapter/{name}"));
         }
