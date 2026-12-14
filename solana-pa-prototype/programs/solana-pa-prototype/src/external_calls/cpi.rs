@@ -66,14 +66,8 @@ pub struct ForwarderSegments<'a, 'info> {
 }
 
 impl<'a, 'info> ForwarderSegments<'a, 'info> {
-    pub fn new(
-        remaining_accounts: &'a [AccountInfo<'info>],
-        nullifier_count: usize,
-    ) -> anchor_lang::Result<Self> {
-        let accounts = remaining_accounts
-            .get(nullifier_count..)
-            .ok_or(ErrorCode::AccountNotEnoughKeys)?;
-        Ok(Self { accounts })
+    pub fn new(accounts: &'a [AccountInfo<'info>]) -> Self {
+        Self { accounts }
     }
 
     /// Solana analog to EVM's `_executeForwarderCalls`: run a resource's

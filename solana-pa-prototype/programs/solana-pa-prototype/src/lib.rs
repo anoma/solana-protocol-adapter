@@ -777,13 +777,12 @@ fn execute_settlement(
     );
 
     let nullifier_count = settle::nullifier_count(instance);
-    let mut nullifier_markers = accounts
+    let (nullifier_markers, forwarder_accounts) = accounts
         .remaining
-        .get(..nullifier_count)
-        .ok_or(ErrorCode::AccountNotEnoughKeys)?
-        .iter();
-    let mut forwarder_segments =
-        external_calls::ForwarderSegments::new(accounts.remaining, nullifier_count)?;
+        .split_at_checked(nullifier_count)
+        .ok_or(ErrorCode::AccountNotEnoughKeys)?;
+    let mut nullifier_markers = nullifier_markers.iter();
+    let mut forwarder_segments = external_calls::ForwarderSegments::new(forwarder_accounts);
 
     let created_count = settle::resource_count(instance) - nullifier_count;
     maybe_grow_account(

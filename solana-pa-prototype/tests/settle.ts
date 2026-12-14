@@ -140,7 +140,7 @@ describe("settlement", () => {
 
     it("reverts on unexpected forwarder call output (ForwarderCallOutputMismatch)", async () => {
       // This test uses a fixture where:
-      // - timestamp = -1 (past time, forwarder will return RESULT_LT = 0x00)
+      // - timestamp = -1 (past time, the forwarder returns 0x00, less than)
       // - expected_output = 0x02 (RESULT_GT - intentionally WRONG)
       // The PA should revert with ForwarderCallOutputMismatch when actual != expected.
       const mismatchFixture = await loadFixture("batch_groth16_mismatch.json");

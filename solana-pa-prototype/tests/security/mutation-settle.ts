@@ -89,23 +89,27 @@ describe("Security: mutation-based settle tests", () => {
     const malformedProof = VERIFIER.malformedProof;
     // The seal follows the selector: pi_a (64 bytes), pi_b (128), pi_c (64),
     // each coordinate a big-endian field element.
-    const selectorAt = tx.indexOf(parseSelectorFromFixture(corrupt.selector));
-    assert.equal(tx.lastIndexOf(parseSelectorFromFixture(corrupt.selector)), selectorAt, "one selector in the tx");
+    const selector = parseSelectorFromFixture(corrupt.selector);
+    const selectorAt = tx.indexOf(selector);
+    assert.notEqual(selectorAt, -1, "the selector is in the tx");
+    assert.equal(tx.lastIndexOf(selector), selectorAt, "one selector in the tx");
     const piCAt = selectorAt + 4 + 64 + 128;
 
     const generator = Buffer.alloc(64);
     generator[31] = 1;
     generator[63] = 2;
     const cases = [
-      { name: "the fixture's pi_c", tx },
-      { name: "the generator as pi_c", tx: Buffer.concat([tx.subarray(0, piCAt), generator, tx.subarray(piCAt + 64)]) },
+      { name: "the fixture's pi_c", tx, onCurve: false },
+      {
+        name: "the generator as pi_c",
+        tx: Buffer.concat([tx.subarray(0, piCAt), generator, tx.subarray(piCAt + 64)]),
+        onCurve: true,
+      },
     ];
-    const onCurve = cases.map(({ tx }) => isBn254G1Point(tx.subarray(piCAt, piCAt + 64)));
-    assert.deepEqual(onCurve, [false, true], "one case off the curve, one on it");
 
-    for (const [i, { name, tx }] of cases.entries()) {
-      console.log(`${name}: on the curve ${onCurve[i]}`);
-      await assertFails(settleUploaded(tx, accounts), onCurve[i] ? VERIFIER.rejection : malformedProof);
+    for (const { name, tx, onCurve } of cases) {
+      assert.equal(isBn254G1Point(tx.subarray(piCAt, piCAt + 64)), onCurve, `${name}: on the curve`);
+      await assertFails(settleUploaded(tx, accounts), onCurve ? VERIFIER.rejection : malformedProof);
     }
   });
 

@@ -39,8 +39,8 @@ import {
   MOCK_SELECTOR,
   VERIFIER_ROUTER_ID,
 } from "../../client/verifier";
-import { PADDING_LEAF_BYTES } from "../../client/constants";
 import { SETTLE_COMPUTE_UNIT_LIMIT, SETTLE_HEAP_FRAME_BYTES } from "@anomaorg/pa-solana-client";
+import { PADDING_LEAF } from "./constants";
 import { createdCommitmentsOf, type Fixture, loadFixture, parseSelectorFromFixture, requireFixture } from "./fixtures";
 import {
   confirmedTransaction,
@@ -124,7 +124,7 @@ export function deriveRootPda(root: Buffer): PublicKey {
 // accepts it directly, without a marker — so this PDA never exists on-chain. It's used purely as a syntactically
 // valid placeholder address; its value is irrelevant for those tests since
 // the instruction fails earlier.
-export const DUMMY_ROOT_MARKER = deriveRootPda(PADDING_LEAF_BYTES);
+export const DUMMY_ROOT_MARKER = deriveRootPda(PADDING_LEAF);
 
 export function predictRootMarkerPda(createdCommitments: Buffer[]): Promise<PublicKey | null> {
   return predictRootMarkerPdaOf(program, paState, createdCommitments);
