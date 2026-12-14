@@ -62,7 +62,10 @@ pub struct ProtocolAdapter {
     /// The forwarders the settled transactions call, which supply each
     /// call's accounts.
     pub forwarders: Forwarders,
-    /// The next transaction-data upload's id; each settlement takes one.
+    /// The id of the next transaction-data upload: a run's uploads take
+    /// consecutive ids from a random start, so no upload of the payer's still
+    /// open (another run's, one a killed run left) holds them, without the
+    /// runs agreeing on ids.
     next_upload_id: u64,
     /// On a live cluster, what it is sent (`refuse_on_live_cluster`);
     /// `None` on a runtime of the harness's own, which is sent anything.
@@ -90,7 +93,7 @@ impl ProtocolAdapter {
             verifier_program,
             commitment_tree: SettledCommitments::new(&state)?,
             forwarders: Forwarders::default(),
-            next_upload_id: 0,
+            next_upload_id: getrandom::u64().context("failed to draw the first upload id")?,
             live_cluster: live.then(|| LiveCluster::new(program)),
         })
     }
@@ -162,7 +165,7 @@ impl ProtocolAdapter {
         self.commitment_tree.catch_up(submission.state())?;
 
         let upload_id = self.next_upload_id;
-        self.next_upload_id += 1;
+        self.next_upload_id = upload_id.wrapping_add(1);
         let plan = submission.plan_settlement(upload_id, slot + TXDATA_EXPIRY_SLOTS_DEFAULT)?;
         self.refuse_on_live_cluster(&planned_instructions(&plan))?;
 
@@ -259,9 +262,10 @@ impl ProtocolAdapter {
 
     /// Estimates `submission`'s settlement on the runtime's state, as an
     /// integrator does before the transaction is proven
-    /// (`Submission::estimate`).
+    /// (`Submission::estimate`), through the upload the next settlement
+    /// takes.
     pub async fn estimate(&self, submission: &Submission) -> anyhow::Result<Estimate> {
-        Ok(submission.estimate(&self.rpc).await?)
+        Ok(submission.estimate(&self.rpc, self.next_upload_id).await?)
     }
 
     /// Why the adapter refused the settlement that failed with `error`, from
