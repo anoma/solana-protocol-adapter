@@ -16,7 +16,7 @@ function hashTwo(left: Buffer, right: Buffer): Buffer {
 // The root of the empty subtree at `level`, as merkle.rs's zeros:
 // zeros[0] = PADDING_LEAF, zeros[i] = hash(zeros[i-1], zeros[i-1]).
 function emptySubtreeRoot(level: number): Buffer {
-  let node = PADDING_LEAF;
+  let node: Buffer = PADDING_LEAF;
   for (let i = 0; i < level; i++) node = hashTwo(node, node);
   return node;
 }
