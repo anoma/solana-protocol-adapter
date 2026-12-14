@@ -315,7 +315,6 @@ mod tests {
                 instance.update_expiry_config_ix(&KEY, 1, 2),
             ),
             ("upgrade", instance.upgrade_ix(&KEY, &KEY, &KEY)),
-            ("migrate_state", instance.migrate_state_ix(&KEY)),
         ] {
             refused(&cluster, ix, &format!("protocol_adapter/{name}"));
         }
@@ -345,8 +344,8 @@ mod tests {
             instance.txdata_init_ix(&KEY, 0, 1, 2),
             instance.txdata_write_ix(&KEY, 0, 0, &[1]),
             instance.txdata_extend_ix(&KEY, 0, 3),
-            instance.txdata_close_ix(&KEY, &KEY, 0),
-            instance.txdata_close_expired_ix(&KEY, &KEY, &KEY, 0),
+            instance.txdata_close_ix(&KEY, 0),
+            instance.txdata_close_expired_ix(&KEY, &KEY, 0),
             instance.risc_zero_verifier_paused_ix(&VERIFIER),
             instance.version_ix(),
             instance.risc_zero_verifier_router_ix(),

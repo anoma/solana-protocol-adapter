@@ -258,7 +258,6 @@ pub mod protocol_adapter {
         let txdata = &mut ctx.accounts.tx_data;
         txdata.bump = ctx.bumps.tx_data;
         txdata.authority = ctx.accounts.authority.key();
-        txdata.refund = ctx.accounts.authority.key();
         txdata.written_len = 0;
         txdata.expires_slot = expires_slot;
         txdata.payload = vec![0u8; capacity as usize];
@@ -330,12 +329,8 @@ pub mod protocol_adapter {
         Ok(())
     }
 
-    /// Close an expired TxData account. Anyone can call; rent goes to `refund`.
-    pub fn txdata_close_expired(
-        ctx: Context<TxDataCloseExpired>,
-        upload_id: u64,
-        authority: Pubkey,
-    ) -> Result<()> {
+    /// Close an expired TxData account. Anyone can call; rent goes to its authority.
+    pub fn txdata_close_expired(ctx: Context<TxDataCloseExpired>, upload_id: u64) -> Result<()> {
         let clock = Clock::get()?;
         let txdata = &ctx.accounts.tx_data;
 
@@ -348,7 +343,7 @@ pub mod protocol_adapter {
             clock.slot
         );
         // `{}` on a Pubkey links base58 encoding into the program (about 11 KiB); the log syscall does not.
-        authority.log();
+        ctx.accounts.authority.key().log();
         Ok(())
     }
 
@@ -597,46 +592,6 @@ pub mod protocol_adapter {
                 loader: &ctx.accounts.bpf_loader_upgradeable.to_account_info(),
             },
         )
-    }
-
-    /// Bring a state account in the previous schema version, which also
-    /// stored the verifier router and the proof selector, to this one, which
-    /// takes both from the build (`RISC_ZERO_VERIFIER_ROUTER`,
-    /// `RISC_ZERO_VERIFIER_SELECTOR`), as pa-evm's implementation holds them
-    /// as immutables. Announces the new version with `Initialized`: the
-    /// counterpart of the call pa-evm's owner passes to `upgradeToAndCall`,
-    /// run once by the owner, after the in-place upgrade and before any other
-    /// instruction, which all refuse the previous version. It parses the
-    /// previous layout rather than reinterpreting its bytes; the account
-    /// shrinks, and keeps the rent it holds.
-    pub fn migrate_state(ctx: Context<MigrateState>) -> Result<()> {
-        let info = ctx.accounts.pa_state.to_account_info();
-        require_keys_eq!(*info.owner, crate::ID, PAError::NotPreviousSchema);
-        let state = {
-            let data = info.try_borrow_data()?;
-            let body = data
-                .strip_prefix(PAStateAccount::DISCRIMINATOR)
-                .ok_or(PAError::NotPreviousSchema)?;
-            let previous = PreviousPAState::deserialize(&mut &body[..])
-                .map_err(|_| PAError::NotPreviousSchema)?;
-            require!(
-                previous.schema_version == PREVIOUS_SCHEMA_VERSION,
-                PAError::NotPreviousSchema
-            );
-            previous.migrate()
-        };
-        require_keys_eq!(
-            ctx.accounts.authority.key(),
-            state.owner,
-            PAError::OwnableUnauthorizedAccount
-        );
-        info.resize(PAStateAccount::space(state.depth(), state.denied_count()))?;
-        state.try_serialize(&mut &mut info.try_borrow_mut_data()?[..])?;
-        // As OpenZeppelin's `reinitializer(n)`, once the body ran.
-        emit_cpi!(Initialized {
-            version: SCHEMA_VERSION.into(),
-        });
-        Ok(())
     }
 
     /// The release this build is. Mirrors pa-evm's `VERSION`: read from the
@@ -919,11 +874,14 @@ fn execute_settlement(
     // transactions stay valid as the tree advances; Solana cannot create an
     // undeclared account, so the marker is required then.
     if created_count == 0 {
-        require!(accounts.new_root_marker.is_none(), PAError::RootPdaMismatch);
+        require!(
+            accounts.new_root_marker.is_none(),
+            PAError::RootMarkerUnexpected
+        );
     } else {
         state.root = merkle::current_root(state).into();
         let new_root = state.root;
-        let new_root_marker = accounts.new_root_marker.ok_or(PAError::RootPdaMismatch)?;
+        let new_root_marker = accounts.new_root_marker.ok_or(PAError::RootMarkerMissing)?;
         root::create_root_marker(
             &crate::ID,
             pa_state_key,
@@ -1006,20 +964,6 @@ pub struct OwnerOnly<'info> {
 
     #[account(constraint = authority.key() == pa_state.owner @ PAError::OwnableUnauthorizedAccount)]
     pub authority: Signer<'info>,
-}
-
-#[event_cpi]
-#[derive(Accounts)]
-pub struct MigrateState<'info> {
-    /// The owner the previous layout stores; the handler checks it, since
-    /// the typed account cannot read the previous layout.
-    pub authority: Signer<'info>,
-
-    /// CHECK: The seeds pin the address; the handler requires this program
-    /// as owner and the previous schema's layout, which the typed account
-    /// cannot read.
-    #[account(mut, seeds = [PA_STATE_SEED], bump)]
-    pub pa_state: UncheckedAccount<'info>,
 }
 
 #[event_cpi]
@@ -1130,7 +1074,7 @@ pub struct Execute<'info> {
     pub new_root_marker: Option<UncheckedAccount<'info>>,
 
     /// CHECK: The build's verifier router (`RISC_ZERO_VERIFIER_ROUTER`).
-    #[account(address = RISC_ZERO_VERIFIER_ROUTER @ PAError::VerifierRouterFailed)]
+    #[account(address = RISC_ZERO_VERIFIER_ROUTER @ PAError::InvalidVerifierRouter)]
     pub verifier_router_program: UncheckedAccount<'info>,
 
     /// CHECK: Router state PDA - validated by verifier_router during CPI.
@@ -1175,7 +1119,7 @@ pub struct ExecuteFromTxData<'info> {
     pub new_root_marker: Option<UncheckedAccount<'info>>,
 
     /// CHECK: The build's verifier router (`RISC_ZERO_VERIFIER_ROUTER`).
-    #[account(address = RISC_ZERO_VERIFIER_ROUTER @ PAError::VerifierRouterFailed)]
+    #[account(address = RISC_ZERO_VERIFIER_ROUTER @ PAError::InvalidVerifierRouter)]
     pub verifier_router_program: UncheckedAccount<'info>,
 
     /// CHECK: Router state PDA - validated by verifier_router during CPI.
@@ -1238,15 +1182,12 @@ pub struct TxDataClose<'info> {
         seeds = [TX_DATA_SEED, authority.key().as_ref(), &upload_id.to_le_bytes()],
         bump = tx_data.bump,
         has_one = authority @ PAError::Unauthorized,
-        close = refund
+        close = authority
     )]
     pub tx_data: Account<'info, TxDataAccount>,
 
+    #[account(mut)]
     pub authority: Signer<'info>,
-
-    /// CHECK: Receives the rent refund. Must match tx_data.refund.
-    #[account(mut, address = tx_data.refund)]
-    pub refund: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -1273,22 +1214,23 @@ pub struct TxDataExtend<'info> {
 }
 
 #[derive(Accounts)]
-#[instruction(upload_id: u64, authority: Pubkey)]
+#[instruction(upload_id: u64)]
 pub struct TxDataCloseExpired<'info> {
     #[account(
         mut,
-        seeds = [TX_DATA_SEED, authority.as_ref(), &upload_id.to_le_bytes()],
+        seeds = [TX_DATA_SEED, authority.key().as_ref(), &upload_id.to_le_bytes()],
         bump = tx_data.bump,
-        close = refund
+        has_one = authority @ PAError::Unauthorized,
+        close = authority
     )]
     pub tx_data: Account<'info, TxDataAccount>,
 
     /// Anyone can call, pays tx fee.
     pub payer: Signer<'info>,
 
-    /// CHECK: Receives the rent refund. Must match tx_data.refund.
-    #[account(mut, address = tx_data.refund)]
-    pub refund: UncheckedAccount<'info>,
+    /// CHECK: The uploader, who receives the rent; the seeds and `has_one` bind it to tx_data.
+    #[account(mut)]
+    pub authority: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]

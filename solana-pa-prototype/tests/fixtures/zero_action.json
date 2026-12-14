@@ -4,7 +4,7 @@
   "aggregation_strategy": "batch",
   "aggregation_proof_type": "groth16",
   "selector": "0xe71e6620",
-  "tx_b64": "AAAAAEEAAADd69SURkDKpjBH44bKxS+CaUqBrPL7ZiwNHDPIB9+c+jAa4duuk4XDC4oz0TSQl4WuP4yZw2iNE3AHdilRcmbvHAQBAADnHmYgD65J91Ml1rWw7poSPQnKZLXtDgx1hjx+KF/pDbXiZacocdMVda0zcx0w13A4HoYgMdk8rWA2w+OXHtK1gmD99hUm+CBQZSGI4VGkxJXyLHBryJoZfdQbyepDYrNXephBL1yR/Rka6VF6kkz+XBrQMUWKZnzgHRW1hc8lrwTw51Qbw/qPEwEs/vDv17nkmCAnDZpWrcpR1epbjiPPy+AO0S9ZgdvDJYZ4Ma11nFP5Wi0WEL6ZbM5tNWa7TQdIG9dTK3CtBW7E2dZv8dqE4KhfgwcNdvWUSVpdvEfglDNHF44L1ba+XZxBxleOPi/U+Hq65Vm9zYN9I55d9Hepr67je8wdL4OERdt67EMd+e6Khx9A56peBk/AVmM++MYPq3sG",
+  "tx_b64": "AAAAAEEAAADd69SURkDKpjBH44bKxS+CaUqBrPL7ZiwNHDPIB9+c+jAa4duuk4XDC4oz0TSQl4WuP4yZw2iNE3AHdilRcmbvHAQBAADnHmYgL21e8UtzL6C8ewT1YqgUBpEyZZXa2GGHQ4DQfD65srwdRD/FVj26buo27pqd5r0b4ALr89jQrkubZsNqtEp+Oibx2zwsrOyAg3clRzA1b3pN8vGcin6bsvY2YqFyDWkgCYc9/DqiQksARix3cvfNqAUZBb2z1Nie5ZQ1xdFhhooL7S1KgQ66XzFvrHPRvOHtlsS7NY/JnSeieCL8fXScNQgoinczSIJKKq223I1LRdR8q/Fk8ZvlbjkcFzDzrtIfG2WivTih49zjFhumR/UI+Tldq/gySCLgIwIuaRdP3VAR8K6L8cqmLMtH4/UxaNMcAFERD4ob2Tft62nbUfTpacwdL4OERdt67EMd+e6Khx9A56peBk/AVmM++MYPq3sG",
   "consumed_nullifiers_b64": [],
   "created_commitments_b64": []
 }

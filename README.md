@@ -431,7 +431,9 @@ The **new root marker PDA** is not part of `remaining_accounts`: it is the
 optional named `new_root_marker` account of `execute`/`execute_from_txdata`
 (writable). A settlement that creates commitments must pass the marker PDA of
 the post-settlement root; one that creates nothing produces no root and must
-omit it. Anything else fails with `RootPdaMismatch`.
+omit it. A marker missing where one is required fails with `RootMarkerMissing`,
+one passed where none belongs with `RootMarkerUnexpected`, and one at another
+address with `RootPdaMismatch`.
 
 ---
 

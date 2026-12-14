@@ -12,10 +12,6 @@ use arm_core::Digest;
 #[constant]
 pub const SCHEMA_VERSION: u8 = 5;
 
-/// The schema version `migrate_state` migrates from.
-#[constant]
-pub const PREVIOUS_SCHEMA_VERSION: u8 = 4;
-
 /// The root of the empty kind tree, under which every resource kind is
 /// derived via hash-to-curve: the kind tree every deployment starts on, as
 /// pa-evm's `EMPTY_KIND_TREE_ROOT`. A Merkle tree without entries has its
@@ -33,11 +29,11 @@ pub struct PAStateAccount {
     /// every layout: a later binary that changes the layout reads this byte
     /// through an unchecked account to decide whether it may migrate. Every
     /// instruction that reads this account — all but `initialize`, which
-    /// creates it, `migrate_state`, which requires the previous version, and
-    /// the development-only `dev_set_schema_version` — refuses an account
-    /// whose version is not `SCHEMA_VERSION`. A layout change bumps the
-    /// constant and may add, remove or reorder the other fields:
-    /// `migrate_state` parses the previous layout explicitly.
+    /// creates it, and the development-only `dev_set_schema_version` —
+    /// refuses an account whose version is not `SCHEMA_VERSION`. A layout
+    /// change bumps the constant and may add, remove or reorder the other
+    /// fields: the release that makes it ships a migration instruction that
+    /// parses the previous layout explicitly.
     pub schema_version: u8,
     pub bump: u8,
     /// The adapter's owner, as OpenZeppelin's `OwnableUpgradeable` stores
@@ -175,51 +171,6 @@ impl PAStateAccount {
     }
 }
 
-/// The state account in schema version 4 (`PREVIOUS_SCHEMA_VERSION`), which
-/// `migrate_state` reads: this layout with the verifier router and the proof
-/// selector after the owner, which this layout leaves to the build
-/// (`RISC_ZERO_VERIFIER_ROUTER`, `RISC_ZERO_VERIFIER_SELECTOR`).
-/// Deserialized from the account's bytes after the discriminator.
-#[derive(AnchorDeserialize)]
-pub struct PreviousPAState {
-    pub schema_version: u8,
-    pub bump: u8,
-    pub owner: Pubkey,
-    pub verifier_router: Pubkey,
-    pub proof_selector: [u8; 4],
-    pub kind_tree_root: [u8; 32],
-    pub paused: bool,
-    pub root: [u8; 32],
-    pub next_index: u64,
-    pub current_depth: u8,
-    pub frontier: Vec<[u8; 32]>,
-    pub min_expiry_slots: u64,
-    pub max_expiry_slots: u64,
-    pub denied_consumed_logic_refs: Vec<[u8; 32]>,
-    pub denied_created_logic_refs: Vec<[u8; 32]>,
-}
-
-impl PreviousPAState {
-    /// This layout with every field the previous one shares with it.
-    pub fn migrate(self) -> PAStateAccount {
-        PAStateAccount {
-            schema_version: SCHEMA_VERSION,
-            bump: self.bump,
-            owner: self.owner,
-            kind_tree_root: self.kind_tree_root,
-            paused: self.paused,
-            root: self.root,
-            next_index: self.next_index,
-            current_depth: self.current_depth,
-            frontier: self.frontier,
-            min_expiry_slots: self.min_expiry_slots,
-            max_expiry_slots: self.max_expiry_slots,
-            denied_consumed_logic_refs: self.denied_consumed_logic_refs,
-            denied_created_logic_refs: self.denied_created_logic_refs,
-        }
-    }
-}
-
 #[constant]
 pub const PA_STATE_SEED: &[u8] = b"pa_state";
 
@@ -241,9 +192,8 @@ pub const PROGRAM_DATA: Pubkey = crate::upgrade::program_data_address(&crate::ID
 #[derive(InitSpace)]
 pub struct TxDataAccount {
     pub bump: u8,
+    /// The uploader, who paid the rent and receives it on close.
     pub authority: Pubkey,
-    /// Account to receive rent refund on close.
-    pub refund: Pubkey,
     pub written_len: u32,
     pub expires_slot: u64,
     /// Sized per upload by `space`; `INIT_SPACE` counts it empty.

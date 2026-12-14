@@ -1393,9 +1393,9 @@ dependencies = [
 
 [[package]]
 name = "anoma-pa-solana-client"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2dbc71dd23d75953d8ff4802d254260abeac7fa152a5315fa43093fd94e98ad1"
+checksum = "9a5766c267b8e398bb373584110fc6159e09d49cb15e083135c07f3ad6af14bc"
 dependencies = [
  "agave-feature-set",
  "anchor-lang",
@@ -1430,7 +1430,7 @@ dependencies = [
 
 [[package]]
 name = "anoma-pa-solana-integration-test"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anchor-lang",
  "anoma-pa-solana-client",
@@ -1442,6 +1442,7 @@ dependencies = [
  "bs58",
  "dotenvy",
  "futures 0.3.34",
+ "getrandom 0.3.4",
  "serde_json",
  "solana-cluster-type",
  "solana-commitment-config",
@@ -1490,7 +1491,7 @@ dependencies = [
 [[package]]
 name = "anoma-risc0-kind-trees"
 version = "1.0.0"
-source = "git+https://github.com/anoma/risc0-kind-trees?rev=319da3df169252c164ff50a37592a36124b3b765#319da3df169252c164ff50a37592a36124b3b765"
+source = "git+https://github.com/anoma/risc0-kind-trees?rev=2351cee799a1c7859875c99e9dd3e9aef94ae570#2351cee799a1c7859875c99e9dd3e9aef94ae570"
 dependencies = [
  "alloy",
  "alloy-chains",

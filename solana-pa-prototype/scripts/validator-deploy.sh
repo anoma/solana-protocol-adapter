@@ -331,7 +331,7 @@ history_spec_files() {
 
 # The upgrade-path spec files, sorted: tests/upgrade/<program>.ts starts on
 # that program's previous build (tests/fixtures/previous/<program>.so),
-# upgrades it in place and migrates its accounts, each on its own validator.
+# upgrades it in place and runs it, each on its own validator.
 upgrade_spec_files() {
   find tests/upgrade -name '*.ts' | LC_ALL=C sort
 }
@@ -623,17 +623,23 @@ assert_release_idl_lacks_dev_only() {
   rm -f "$dev_idl"
 }
 
+# The subdirectory of tests/fixtures/ (and of tests/fixtures/previous/) that
+# holds test mode $1's files: mock/ for mock, the directory itself for real,
+# as tests/utils/fixtures.ts's MODE_DIR.
+test_mode_dir() {
+  if [[ "$1" == "mock" ]]; then
+    echo "mock/"
+  fi
+}
+
 # Validate the required fixture for the given test mode ($1, real|mock):
 # it must exist, contain the current BTF program ID, and carry the selector
 # its mode compiles in (use_test_mode_selector) — a mock fixture in the real
 # dir (or vice versa) would silently run the suite against the wrong verifier.
 check_required_fixture() {
   local mode="$1"
-  local subdir=""
-  if [[ "$mode" == "mock" ]]; then
-    subdir="mock/"
-  fi
-  local required_fixture="tests/fixtures/${subdir}batch_groth16.json"
+  local required_fixture
+  required_fixture="tests/fixtures/$(test_mode_dir "$mode")batch_groth16.json"
   if [[ ! -f "$required_fixture" ]] ||
     ! fixture_matches_program_id "$required_fixture" "$(get_program_id block_time_forwarder)" "$RISC_ZERO_VERIFIER_SELECTOR"; then
     echo "Required fixture is missing, stale, or carries the wrong selector"
@@ -669,7 +675,9 @@ refresh_devnet_programs() {
 # upgradeable, with the provider wallet as upgrade authority (what
 # `anchor deploy` would set). Requires load_program_ids.
 # $1, if given, names a program to load at its previous build instead, from
-# tests/fixtures/previous/<name>.so: a cluster that has not been upgraded yet.
+# tests/fixtures/previous/<name>.so (previous/mock/<name>.so in mock mode,
+# the build with the mock verifier's selector compiled in): a cluster that
+# has not been upgraded yet.
 workspace_program_args() {
   local previous="${1:-}" name so
   WORKSPACE_PROGRAM_ARGS=()
@@ -680,7 +688,7 @@ workspace_program_args() {
   for name in "${PROGRAM_NAMES[@]}"; do
     so="target/deploy/${name}.so"
     if [[ "$name" == "$previous" ]]; then
-      so="tests/fixtures/previous/${name}.so"
+      so="tests/fixtures/previous/$(test_mode_dir "$PA_TEST_MODE")${name}.so"
     fi
     if [[ ! -f "$so" ]]; then
       echo "❌ ${so} is missing; build the programs first ('./scripts/anchor-test.sh build', or the default phase)." >&2

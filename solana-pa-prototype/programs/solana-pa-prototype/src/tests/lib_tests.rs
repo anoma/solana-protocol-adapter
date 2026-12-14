@@ -21,10 +21,10 @@ mod governance_tests {
 
     #[test]
     fn test_tx_data_account_space_calculation() {
-        // discriminator(8) + bump(1) + authority(32) + refund(32) +
-        // written_len(4) + expires_slot(8) + payload length prefix(4)
-        assert_eq!(TxDataAccount::space(0), 89);
-        assert_eq!(TxDataAccount::space(1000), 1089);
+        // discriminator(8) + bump(1) + authority(32) + written_len(4) +
+        // expires_slot(8) + payload length prefix(4)
+        assert_eq!(TxDataAccount::space(0), 57);
+        assert_eq!(TxDataAccount::space(1000), 1057);
     }
 }
 

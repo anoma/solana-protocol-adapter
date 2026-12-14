@@ -420,7 +420,6 @@ export function useAdapterSuite(options: { initialize?: boolean } = {}) {
       .accountsPartial({
         txData: entry.txData,
         authority: entry.authority.publicKey,
-        refund: entry.authority.publicKey,
       })
       .signers([entry.authority])
       .rpc();
