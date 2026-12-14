@@ -387,13 +387,9 @@ pub(in crate::envs) fn preflight_logs(error: &anyhow::Error) -> Option<&[String]
     }
 }
 
-/// Every instruction of the transactions `plan` sends: the upload's, and the
-/// settlement's with the instructions the forwarders put before it.
 /// The settlement sent from an upload, once the upload's close was sent: its
-/// outcome when the close succeeded, otherwise the close's failure, naming
-/// what became of the settlement (the signature of one that landed, the
-/// failure of one that did not), which a caller must not mistake for the
-/// settlement's own refusal.
+/// outcome when the close succeeded, otherwise a `CloseFailed`, which a
+/// caller must not mistake for the settlement's own refusal.
 fn closed_after(
     settled: anyhow::Result<Signature>,
     closed: anyhow::Result<()>,
@@ -432,6 +428,8 @@ impl std::error::Error for CloseFailed {
     }
 }
 
+/// Every instruction of the transactions `plan` sends: the upload's, and the
+/// settlement's with the instructions the forwarders put before it.
 fn planned_instructions(plan: &SettlementPlan) -> Vec<Instruction> {
     let upload = plan.upload.iter().flat_map(|upload| {
         std::iter::once(&upload.init)
