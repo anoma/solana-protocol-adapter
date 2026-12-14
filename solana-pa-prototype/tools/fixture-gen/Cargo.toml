@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 anyhow = "1.0"
 # Merkle paths over the adapter's tree, as integrators derive them.
-anoma-pa-solana-client = { version = "0.15.0", default-features = false, features = ["arm"] }
+anoma-pa-solana-client = { git = "https://github.com/anoma/anoma-pa-solana-client", rev = "9b7001ce80ea05a6333d09c07e310cd38671064d", default-features = false, features = ["arm"] }
 arm = { package = "anoma-rm-risc0", version = "=2.0.0", default-features = false, features = ["aggregation"] }
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }

@@ -454,6 +454,8 @@ fn refusal_for(error: ProtocolAdapterError) -> Option<Refusal> {
         ProtocolAdapterError::InvalidProof => Some(Refusal::InvalidAggregationProof),
         ProtocolAdapterError::NullifierPdaMismatch
         | ProtocolAdapterError::RootPdaMismatch
+        | ProtocolAdapterError::RootMarkerMissing
+        | ProtocolAdapterError::RootMarkerUnexpected
         | ProtocolAdapterError::TxDataExpired
         | ProtocolAdapterError::TxDataBoundsExceeded
         | ProtocolAdapterError::TxDataExpiryTooSoon
@@ -464,10 +466,11 @@ fn refusal_for(error: ProtocolAdapterError) -> Option<Refusal> {
         | ProtocolAdapterError::InvalidTransactionData
         | ProtocolAdapterError::EmptyTransactionNotAllowed
         | ProtocolAdapterError::VerifierRouterFailed
+        | ProtocolAdapterError::InvalidVerifierRouter
         | ProtocolAdapterError::RiscZeroVerifierSelectorMismatch
         | ProtocolAdapterError::RiscZeroProofTooShort
         | ProtocolAdapterError::InvalidExternalCallBlob
-        | ProtocolAdapterError::UnregisteredForwarder
+        | ProtocolAdapterError::ForwarderProgramMismatch
         | ProtocolAdapterError::DeltaMismatch
         | ProtocolAdapterError::PointNotOnCurve
         | ProtocolAdapterError::ECDSAInvalidSignature
@@ -484,7 +487,6 @@ fn refusal_for(error: ProtocolAdapterError) -> Option<Refusal> {
         | ProtocolAdapterError::MarkerUnexpectedData
         | ProtocolAdapterError::PreExistingRoot
         | ProtocolAdapterError::UnsupportedStateSchema
-        | ProtocolAdapterError::NotPreviousSchema
         | ProtocolAdapterError::ZeroLogicRefNotAllowed
         | ProtocolAdapterError::LogicRefAlreadyDenied
         | ProtocolAdapterError::OwnableUnauthorizedAccount
@@ -791,7 +793,7 @@ mod tests {
                     0,
                     &[1],
                 )])],
-                close: transaction(vec![instance.txdata_close_ix(&key, &key, 0)]),
+                close: transaction(vec![instance.txdata_close_ix(&key, 0)]),
             }),
             execute: transaction(vec![preceding, execute]),
             new_root: None,
