@@ -22,7 +22,7 @@ import {
 } from "../utils/adapterSuite";
 
 describe("protocol-adapter (logic-ref denylists)", () => {
-  const { funder, settleUnsettledFixture, settleFixture, settleFixtureViaTxData } = useAdapterSuite();
+  const { funder, settleUnsettledFixture, settleFixture, uploadAndSettle } = useAdapterSuite();
   const authority = provider.wallet.publicKey;
   const denylists = async () => {
     const state = await program.account.paStateAccount.fetch(paState);
@@ -33,7 +33,7 @@ describe("protocol-adapter (logic-ref denylists)", () => {
   /** Submit `fixtureName` for settlement, whatever its nullifiers' state. */
   const submit = (fixtureName: string) => {
     const f = requireFixture(fixtureName);
-    return settleFixtureViaTxData(
+    return uploadAndSettle(
       Buffer.from(f.tx_b64, "base64"),
       buildSettleRemainingAccounts(deriveNullifierAccounts(f.consumed_nullifiers_b64)),
       { newRootMarker: DUMMY_ROOT_MARKER },

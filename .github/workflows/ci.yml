@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, anthony/arm-v2-port]
+    branches: [main]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -43,6 +43,10 @@ jobs:
       - name: Check the Cargo.lock files
         working-directory: ./solana-pa-prototype
         run: ./scripts/ops.sh lock-check
+
+      - name: Check ops.sh's command flags
+        working-directory: ./solana-pa-prototype
+        run: ./scripts/ops-flags-test.sh
 
   # Clippy linting
   clippy:
@@ -92,14 +96,28 @@ jobs:
 
       - name: Run tests
         working-directory: ./solana-pa-prototype
-        run: ./scripts/ops.sh unit-test
+        run: ./scripts/ops.sh test
 
-  # The integration-test harness (crates/integration-test, its own
-  # workspace): its format check, clippy and local tests on surfpool. Its e2e
-  # cases need a prover (ops.sh harness-test --e2e).
-  harness:
-    name: Harness
+  # The workspaces of their own besides the programs: the integration-test
+  # harness (crates/integration-test; its local tests on surfpool, its e2e
+  # cases need a prover: ops.sh harness-test --e2e) and fixture-gen
+  # (tools/fixture-gen, which generates every committed fixture; its tests
+  # prove with the mock prover, so they need no prover). For each, its
+  # format check, clippy and tests.
+  workspaces:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Harness
+            workspace: crates/integration-test
+            ops: harness
+          - name: Fixture Gen
+            workspace: solana-pa-prototype/tools/fixture-gen
+            ops: fixture-gen
     steps:
       - uses: actions/checkout@v7
         with:
@@ -114,15 +132,15 @@ jobs:
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crates/integration-test
+          workspaces: ${{ matrix.workspace }}
 
       - name: Check formatting and run clippy
         working-directory: ./solana-pa-prototype
-        run: ./scripts/ops.sh harness-lint
+        run: ./scripts/ops.sh ${{ matrix.ops }}-lint
 
       - name: Run tests
         working-directory: ./solana-pa-prototype
-        run: ./scripts/ops.sh harness-test
+        run: ./scripts/ops.sh ${{ matrix.ops }}-test
 
   # The integration-test harness ships the programs it loads; each must be
   # the deterministic build of this commit.
@@ -150,6 +168,57 @@ jobs:
       - name: Check the committed binaries are the deterministic builds
         working-directory: ./solana-pa-prototype
         run: ./scripts/ops.sh harness-programs --check
+
+  # An upgrade ships the deterministic build and nothing else (ops.sh
+  # upgrade-check). A job of its own: on this runner the solana-verify build
+  # runs in rootful Docker, so a target/ it creates first is root-owned and the
+  # host-side IDL build cannot write there; here the IDL build creates it.
+  upgrade-check:
+    name: Upgrade Ships the Deterministic Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      # Caches ~/.cargo/bin, so solana-verify is built once per version.
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install solana-verify
+        run: cargo install solana-verify --version 0.5.2 --locked
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install Yarn
+        run: npm install -g yarn
+
+      - name: Install Solana CLI
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v${{ env.SOLANA_VERSION }}/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> $GITHUB_PATH
+
+      - name: Create Solana keypair
+        run: solana-keygen new --no-bip39-passphrase
+
+      - name: Install Anchor CLI
+        run: |
+          curl -fsSL -o anchor "https://github.com/otter-sec/anchor/releases/download/v${{ env.ANCHOR_VERSION }}/anchor-${{ env.ANCHOR_VERSION }}-x86_64-unknown-linux-gnu"
+          chmod +x anchor
+          sudo mv anchor /usr/local/bin/
+
+      - name: Check an upgrade ships the deterministic build
+        working-directory: ./solana-pa-prototype
+        run: ./scripts/ops.sh upgrade-check
 
   # Build the programs once; the per-mode test jobs below reuse the
   # artifacts instead of repeating the SBF build.
@@ -205,18 +274,39 @@ jobs:
         working-directory: ./solana-pa-prototype
         run: yarn run lint
 
-      - name: Build programs
+      - name: Check the tooling keeps the lockfiles
         working-directory: ./solana-pa-prototype
-        run: ./scripts/anchor-test.sh build
+        run: ./scripts/lockfiles-test.sh
+
+      # The adapter compiles in the verifier selector its proof mode verifies
+      # with (scripts/validator-deploy.sh's use_test_mode_selector), so each
+      # mode has its own build; in the second, cargo rebuilds only the adapter.
+      - name: Build programs (real proofs)
+        working-directory: ./solana-pa-prototype
+        run: PA_TEST_MODE=real ./scripts/anchor-test.sh build
 
       - name: Check the committed IDL
         working-directory: ./solana-pa-prototype
         run: ./scripts/ops.sh idl-check
 
-      - name: Upload program artifacts
+      - name: Upload program artifacts (real proofs)
         uses: actions/upload-artifact@v7
         with:
-          name: anchor-programs
+          name: anchor-programs-real
+          if-no-files-found: error
+          path: |
+            solana-pa-prototype/target/deploy
+            solana-pa-prototype/target/idl
+            solana-pa-prototype/target/types
+
+      - name: Build programs (mock proofs)
+        working-directory: ./solana-pa-prototype
+        run: PA_TEST_MODE=mock ./scripts/anchor-test.sh build
+
+      - name: Upload program artifacts (mock proofs)
+        uses: actions/upload-artifact@v7
+        with:
+          name: anchor-programs-mock
           if-no-files-found: error
           path: |
             solana-pa-prototype/target/deploy
@@ -264,7 +354,7 @@ jobs:
       - name: Download program artifacts
         uses: actions/download-artifact@v8
         with:
-          name: anchor-programs
+          name: anchor-programs-${{ matrix.mode }}
           path: solana-pa-prototype/target
 
       - name: Run tests

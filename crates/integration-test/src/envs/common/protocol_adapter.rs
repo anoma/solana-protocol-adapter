@@ -14,11 +14,11 @@ use anoma_pa_solana_client::generated::protocol_adapter::events::{
 use anoma_pa_solana_client::generated::protocol_adapter::types;
 use anoma_pa_solana_client::settlement::SettlementPlan;
 use anoma_pa_solana_client::submission::{
-    Failure, Submission, SubmissionError, read_adapter_state, read_verifier_program,
-    settlement_failure,
+    DeployedAdapter, Failure, Submission, SubmissionError, read_adapter_state,
+    read_adapter_verifier, read_verifier_program, settlement_failure,
 };
 use anoma_pa_solana_client::{
-    TXDATA_EXPIRY_SLOTS_DEFAULT, cpi_event_discriminator, decode_cpi_event,
+    AdapterVerifier, TXDATA_EXPIRY_SLOTS_DEFAULT, cpi_event_discriminator, decode_cpi_event,
 };
 use anoma_pa_testkit::commitment_tree::FrontierCommitmentTree;
 use anoma_pa_testkit::environment::{
@@ -39,6 +39,7 @@ use surfpool_sdk::Pubkey;
 
 use super::live_cluster::{LiveCluster, ensure_registrable};
 use super::runtime::{latest_blockhash, send_planned, send_signed};
+use crate::commitment_tree::{SettledCommitments, checked_from_state};
 use crate::executed::Executed;
 
 /// The Solana protocol adapter, settling each transaction in one v1
@@ -51,14 +52,20 @@ pub struct ProtocolAdapter {
     /// Pays for and signs every upload and settlement, and the owner's calls.
     payer: Arc<Keypair>,
     pub program: Pubkey,
-    /// The verifier program the router's entry for the adapter's selector
-    /// names.
+    /// The verifier the adapter's build verifies with.
+    pub verifier: AdapterVerifier,
+    /// The verifier program the router's entry for that verifier names.
     pub verifier_program: Pubkey,
-    pub commitment_tree: FrontierCommitmentTree,
+    /// The commitments the harness's settlements created, which gives the
+    /// paths to them.
+    pub commitment_tree: SettledCommitments,
     /// The forwarders the settled transactions call, which supply each
     /// call's accounts.
     pub forwarders: Forwarders,
-    /// The next transaction-data upload's id; each settlement takes one.
+    /// The id of the next transaction-data upload: a run's uploads take
+    /// consecutive ids from a random start, so no upload of the payer's still
+    /// open (another run's, one a killed run left) holds them, without the
+    /// runs agreeing on ids.
     next_upload_id: u64,
     /// On a live cluster, what it is sent (`refuse_on_live_cluster`);
     /// `None` on a runtime of the harness's own, which is sent anything.
@@ -76,20 +83,19 @@ impl ProtocolAdapter {
         live: bool,
     ) -> anyhow::Result<Self> {
         let state = read_adapter_state(&rpc, &program).await?;
-        let verifier_program =
-            read_verifier_program(&rpc, &state.verifier_router, state.proof_selector).await?;
-        let adapter = Self {
+        let verifier = read_adapter_verifier(&rpc, program, &payer.pubkey()).await?;
+        let verifier_program = read_verifier_program(&rpc, &verifier).await?;
+        Ok(Self {
             rpc,
             payer,
             program,
+            verifier,
             verifier_program,
-            commitment_tree: crate::commitment_tree::from_state(&state)?,
+            commitment_tree: SettledCommitments::new(&state)?,
             forwarders: Forwarders::default(),
-            next_upload_id: 0,
+            next_upload_id: getrandom::u64().context("failed to draw the first upload id")?,
             live_cluster: live.then(|| LiveCluster::new(program)),
-        };
-        adapter.ensure_latest_root(&state)?;
-        Ok(adapter)
+        })
     }
 
     /// Refuses `instructions` on a live cluster when one is not on its
@@ -137,17 +143,6 @@ impl ProtocolAdapter {
         Ok(read_adapter_state(&self.rpc, &self.program).await?)
     }
 
-    /// Checks that the tree gives the root the adapter stores.
-    fn ensure_latest_root(&self, state: &PAStateAccount) -> anyhow::Result<()> {
-        let root = self.commitment_tree.root();
-        anyhow::ensure!(
-            root.as_bytes() == state.root,
-            "the tree gives the root {root}, the adapter stores {}",
-            Digest::from_bytes(state.root)
-        );
-        Ok(())
-    }
-
     /// Submits `transaction` the way every submitter does (in one v1
     /// transaction when it fits, otherwise its data uploaded, the settlement,
     /// the upload closed), and returns the settlement as the runtime recorded
@@ -167,16 +162,16 @@ impl ProtocolAdapter {
             },
             latest_blockhash(&self.rpc),
         )?;
-        self.ensure_latest_root(submission.state())?;
+        self.commitment_tree.catch_up(submission.state())?;
 
         let upload_id = self.next_upload_id;
-        self.next_upload_id += 1;
+        self.next_upload_id = upload_id.wrapping_add(1);
         let plan = submission.plan_settlement(upload_id, slot + TXDATA_EXPIRY_SLOTS_DEFAULT)?;
         self.refuse_on_live_cluster(&planned_instructions(&plan))?;
 
         let (rpc, payer) = (&*self.rpc, &*self.payer);
         let settled = match &plan.upload {
-            None => send_planned(rpc, payer, &plan.settle, blockhash).await,
+            None => send_planned(rpc, payer, &plan.execute, blockhash).await,
             Some(upload) => {
                 send_planned(rpc, payer, &upload.init, blockhash)
                     .await
@@ -191,15 +186,13 @@ impl ProtocolAdapter {
                         },
                     ))
                     .await?;
-                    send_planned(rpc, payer, &plan.settle, blockhash).await
+                    send_planned(rpc, payer, &plan.execute, blockhash).await
                 }
                 .await;
                 // The upload is closed whatever the settlement's outcome, so a
                 // refused settlement does not strand its rent.
-                send_planned(rpc, payer, &upload.close, blockhash)
-                    .await
-                    .context("failed to close the transaction-data upload")?;
-                settled
+                let closed = send_planned(rpc, payer, &upload.close, blockhash).await;
+                closed_after(settled, closed.map(|_| ()))?
             }
         };
         let signature = match settled {
@@ -215,16 +208,29 @@ impl ProtocolAdapter {
             }
         };
 
-        self.commitment_tree.add(
-            submission
-                .resources()
-                .created
-                .iter()
-                .copied()
-                .map(Digest::from_bytes),
+        // The root the settlement adds, read from its own events: on a live
+        // cluster the adapter's state may hold another settlement's by now.
+        let created = &submission.resources().created;
+        self.commitment_tree
+            .add(created.iter().copied().map(Digest::from_bytes));
+        let executed = Executed::read(rpc, &signature).await?;
+        let added = executed
+            .cpi_events(&self.program)
+            .filter_map(|data| match settlement_event(data) {
+                Ok(Event::CommitmentTreeRootAdded { root }) => Some(Ok(root)),
+                Ok(_) => None,
+                Err(error) => Some(Err(error)),
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let expected = if created.is_empty() {
+            vec![]
+        } else {
+            vec![self.commitment_tree.root()]
+        };
+        anyhow::ensure!(
+            added == expected,
+            "the settlement added the roots {added:?}, its tree gives {expected:?}"
         );
-        let (state, executed) = futures::try_join!(self.state(), Executed::read(rpc, &signature))?;
-        self.ensure_latest_root(&state)?;
         Ok(Ok(executed))
     }
 
@@ -242,10 +248,13 @@ impl ProtocolAdapter {
         Ok(Submission::prepare(
             &self.rpc,
             &self.forwarders,
-            self.program,
+            DeployedAdapter {
+                address: self.program,
+                state: self.state().await?,
+                verifier: self.verifier,
+                verifier_program: self.verifier_program,
+            },
             self.payer.pubkey(),
-            self.state().await?,
-            self.verifier_program,
             transaction.into_arm(),
         )
         .await?)
@@ -253,9 +262,10 @@ impl ProtocolAdapter {
 
     /// Estimates `submission`'s settlement on the runtime's state, as an
     /// integrator does before the transaction is proven
-    /// (`Submission::estimate`).
+    /// (`Submission::estimate`), through the upload the next settlement
+    /// takes.
     pub async fn estimate(&self, submission: &Submission) -> anyhow::Result<Estimate> {
-        Ok(submission.estimate(&self.rpc).await?)
+        Ok(submission.estimate(&self.rpc, self.next_upload_id).await?)
     }
 
     /// Why the adapter refused the settlement that failed with `error`, from
@@ -263,15 +273,7 @@ impl ProtocolAdapter {
     /// failure is not one of the protocol's refusals; an error when the
     /// simulation's log cannot say.
     fn refusal(&self, error: &anyhow::Error) -> Result<Option<Refusal>, SubmissionError> {
-        let Some(ErrorKind::RpcError(RpcError::RpcResponseError {
-            data:
-                RpcResponseErrorData::SendTransactionPreflightFailure(RpcSimulateTransactionResult {
-                    logs: Some(logs),
-                    ..
-                }),
-            ..
-        })) = error.downcast_ref::<ClientError>().map(ClientError::kind)
-        else {
+        let Some(logs) = preflight_logs(error) else {
             return Ok(None);
         };
         refusal_in_logs(logs, &self.program, &self.verifier_program)
@@ -330,7 +332,7 @@ impl CoreProtocolAdapter for ProtocolAdapter {
     }
 
     async fn commitment_tree(&self) -> anyhow::Result<FrontierCommitmentTree> {
-        crate::commitment_tree::from_state(&self.state().await?)
+        checked_from_state(&self.state().await?)
     }
 
     async fn latest_root(&self) -> anyhow::Result<Digest> {
@@ -369,8 +371,45 @@ impl CoreProtocolAdapter for ProtocolAdapter {
     }
 }
 
+/// The log of the runtime's simulation of the transaction that failed with
+/// `error`, when the runtime refused it in preflight.
+pub(in crate::envs) fn preflight_logs(error: &anyhow::Error) -> Option<&[String]> {
+    match error.downcast_ref::<ClientError>().map(ClientError::kind) {
+        Some(ErrorKind::RpcError(RpcError::RpcResponseError {
+            data:
+                RpcResponseErrorData::SendTransactionPreflightFailure(RpcSimulateTransactionResult {
+                    logs: Some(logs),
+                    ..
+                }),
+            ..
+        })) => Some(logs),
+        _ => None,
+    }
+}
+
 /// Every instruction of the transactions `plan` sends: the upload's, and the
 /// settlement's with the instructions the forwarders put before it.
+/// The settlement sent from an upload, once the upload's close was sent: its
+/// outcome when the close succeeded, otherwise the close's failure, naming
+/// what became of the settlement (the signature of one that landed, the
+/// failure of one that did not), which a caller must not mistake for the
+/// settlement's own refusal.
+fn closed_after(
+    settled: anyhow::Result<Signature>,
+    closed: anyhow::Result<()>,
+) -> anyhow::Result<anyhow::Result<Signature>> {
+    let Err(close_failure) = closed else {
+        return Ok(settled);
+    };
+    let outcome = match &settled {
+        Ok(signature) => format!("the settlement {signature} landed"),
+        Err(failure) => format!("the settlement failed: {failure:#}"),
+    };
+    Err(close_failure.context(format!(
+        "failed to close the transaction-data upload; {outcome}"
+    )))
+}
+
 fn planned_instructions(plan: &SettlementPlan) -> Vec<Instruction> {
     let upload = plan.upload.iter().flat_map(|upload| {
         std::iter::once(&upload.init)
@@ -378,7 +417,7 @@ fn planned_instructions(plan: &SettlementPlan) -> Vec<Instruction> {
             .chain(std::iter::once(&upload.close))
     });
     upload
-        .chain(std::iter::once(&plan.settle))
+        .chain(std::iter::once(&plan.execute))
         .flat_map(|transaction| transaction.instructions.iter().cloned())
         .collect()
 }
@@ -412,11 +451,11 @@ fn refusal_for(error: ProtocolAdapterError) -> Option<Refusal> {
         ProtocolAdapterError::ForwarderCallOutputMismatch => {
             Some(Refusal::ExternalCallOutputMismatch)
         }
-        ProtocolAdapterError::ComplianceVkMismatch | ProtocolAdapterError::InvalidProof => {
-            Some(Refusal::InvalidAggregationProof)
-        }
+        ProtocolAdapterError::InvalidProof => Some(Refusal::InvalidAggregationProof),
         ProtocolAdapterError::NullifierPdaMismatch
         | ProtocolAdapterError::RootPdaMismatch
+        | ProtocolAdapterError::RootMarkerMissing
+        | ProtocolAdapterError::RootMarkerUnexpected
         | ProtocolAdapterError::TxDataExpired
         | ProtocolAdapterError::TxDataBoundsExceeded
         | ProtocolAdapterError::TxDataExpiryTooSoon
@@ -427,15 +466,16 @@ fn refusal_for(error: ProtocolAdapterError) -> Option<Refusal> {
         | ProtocolAdapterError::InvalidTransactionData
         | ProtocolAdapterError::EmptyTransactionNotAllowed
         | ProtocolAdapterError::VerifierRouterFailed
-        | ProtocolAdapterError::AggregationRequired
+        | ProtocolAdapterError::InvalidVerifierRouter
         | ProtocolAdapterError::RiscZeroVerifierSelectorMismatch
+        | ProtocolAdapterError::RiscZeroProofTooShort
         | ProtocolAdapterError::InvalidExternalCallBlob
-        | ProtocolAdapterError::UnregisteredForwarder
-        | ProtocolAdapterError::DeltaProofVerificationFailed
+        | ProtocolAdapterError::ForwarderProgramMismatch
         | ProtocolAdapterError::DeltaMismatch
-        | ProtocolAdapterError::InvalidDeltaProof
         | ProtocolAdapterError::PointNotOnCurve
-        | ProtocolAdapterError::ExpectedDeltaProof
+        | ProtocolAdapterError::ECDSAInvalidSignature
+        | ProtocolAdapterError::ECDSAInvalidSignatureLength
+        | ProtocolAdapterError::ECDSAInvalidSignatureS
         | ProtocolAdapterError::ZeroKindTreeRootNotAllowed
         | ProtocolAdapterError::Unauthorized
         | ProtocolAdapterError::ExpectedPause
@@ -449,11 +489,10 @@ fn refusal_for(error: ProtocolAdapterError) -> Option<Refusal> {
         | ProtocolAdapterError::UnsupportedStateSchema
         | ProtocolAdapterError::ZeroLogicRefNotAllowed
         | ProtocolAdapterError::LogicRefAlreadyDenied
-        | ProtocolAdapterError::ZeroRiscZeroVerifierRouterNotAllowed
-        | ProtocolAdapterError::ZeroRiscZeroVerifierSelectorNotAllowed
         | ProtocolAdapterError::OwnableUnauthorizedAccount
         | ProtocolAdapterError::OwnableInvalidOwner
-        | ProtocolAdapterError::InvalidUpgradeBuffer => None,
+        | ProtocolAdapterError::InvalidUpgradeBuffer
+        | ProtocolAdapterError::InvalidInitialization => None,
     }
 }
 
@@ -522,6 +561,42 @@ fn settlement_event(data: &[u8]) -> anyhow::Result<Event> {
 
 #[cfg(test)]
 mod tests {
+    /// A failed close of the upload reports what became of the settlement:
+    /// the signature of one that landed, the failure of one that did not.
+    #[test]
+    fn a_failed_close_reports_the_settlements_outcome() {
+        let signature = Signature::from([7; 64]);
+        let landed =
+            closed_after(Ok(signature), Err(anyhow::anyhow!("close refused"))).unwrap_err();
+        let landed = format!("{landed:#}");
+        println!("{landed}");
+        assert!(
+            landed.contains(&signature.to_string()) && landed.contains("close refused"),
+            "the error does not name the settlement that landed: {landed}"
+        );
+
+        let refused = closed_after(
+            Err(anyhow::anyhow!("NonExistingRoot")),
+            Err(anyhow::anyhow!("close refused")),
+        )
+        .unwrap_err();
+        let refused = format!("{refused:#}");
+        println!("{refused}");
+        assert!(
+            refused.contains("NonExistingRoot") && refused.contains("close refused"),
+            "the error does not name the settlement's failure: {refused}"
+        );
+
+        assert_eq!(
+            closed_after(Ok(signature), Ok(())).unwrap().unwrap(),
+            signature
+        );
+        let failed = closed_after(Err(anyhow::anyhow!("NonExistingRoot")), Ok(()))
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(format!("{failed:#}"), "NonExistingRoot");
+    }
+
     use super::*;
     use crate::executed::emitted;
     use anoma_pa_solana_client::SettlementAccounts;
@@ -633,8 +708,12 @@ mod tests {
             rpc: Arc::new(RpcClient::new("http://127.0.0.1:1".to_string())),
             payer: Arc::new(Keypair::new()),
             program: ADAPTER,
+            verifier: AdapterVerifier {
+                router: ADAPTER,
+                selector: [1; 4],
+            },
             verifier_program: VERIFIER,
-            commitment_tree: FrontierCommitmentTree::new(0, vec![]).unwrap(),
+            commitment_tree: SettledCommitments::empty(),
             forwarders: Forwarders::default(),
             next_upload_id: 0,
             live_cluster: Some(LiveCluster::new(ADAPTER)),
@@ -683,7 +762,7 @@ mod tests {
     }
 
     /// A settlement plan whose transactions carry `preceding` before the
-    /// adapter's `settle`, uploading its input when `uploads`.
+    /// adapter's `execute`, uploading its transaction when `uploads`.
     fn plan(preceding: Instruction, uploads: bool) -> SettlementPlan {
         use anoma_pa_solana_client::settlement::{PlannedTransaction, Upload};
         let adapter = live_adapter();
@@ -693,9 +772,9 @@ mod tests {
             instructions,
             config: Default::default(),
         };
-        let settle = instance.settle_ix(
+        let execute = instance.execute_ix(
             &key,
-            &[1],
+            &crate::envs::common::empty_transaction(),
             SettlementAccounts {
                 new_root_marker: None,
                 verifier_router_program: key,
@@ -714,9 +793,9 @@ mod tests {
                     0,
                     &[1],
                 )])],
-                close: transaction(vec![instance.txdata_close_ix(&key, &key, 0)]),
+                close: transaction(vec![instance.txdata_close_ix(&key, 0)]),
             }),
-            settle: transaction(vec![preceding, settle]),
+            execute: transaction(vec![preceding, execute]),
             new_root: None,
         }
     }

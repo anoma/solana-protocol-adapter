@@ -1,5 +1,7 @@
 use crate::error::PAError;
-use crate::groth16::{check_selector, negate_g1, prepare_proof_for_verification};
+use crate::groth16::{
+    check_selector, is_zero, negate_g1, prepare_proof_for_verification, selector_from_hex,
+};
 use crate::tests::utils::{fake_aggregation_proof_bytes, minimal_instance, FAKE_SELECTOR};
 use arm_core::transaction::Aggregation;
 use hex_literal::hex;
@@ -11,16 +13,20 @@ fn fake_aggregation() -> Aggregation {
     }
 }
 
+fn prepare(aggregation: &Aggregation) -> Result<crate::groth16::PreparedProof, PAError> {
+    prepare_proof_for_verification(&aggregation.proof, &aggregation.instance)
+}
+
 #[test]
 fn test_prepare_proof_invalid_bytes() {
     let mut aggregation = fake_aggregation();
     aggregation.proof = vec![0xFF, 0xFF, 0xFF];
-    assert!(prepare_proof_for_verification(&aggregation).is_err());
+    assert!(prepare(&aggregation).is_err());
 }
 
 #[test]
 fn test_selector_extraction_from_aggregation_proof() {
-    let prepared = prepare_proof_for_verification(&fake_aggregation()).unwrap();
+    let prepared = prepare(&fake_aggregation()).unwrap();
     assert_eq!(
         prepared.seal.selector, FAKE_SELECTOR,
         "Selector should be extracted correctly"
@@ -46,7 +52,11 @@ fn the_selector_check_rejects_another_selector() {
 #[test]
 fn the_selector_check_rejects_a_proof_shorter_than_a_selector() {
     let result = check_selector(&FAKE_SELECTOR[..3], FAKE_SELECTOR);
-    assert!(matches!(result, Err(PAError::InvalidProof)), "{result:?}");
+    // pa-evm's `require(proof.length >= 4, RiscZeroProofTooShort())`.
+    assert!(
+        matches!(result, Err(PAError::RiscZeroProofTooShort)),
+        "{result:?}"
+    );
 }
 
 /// The journal digest must be the sha256 of the instance's journal encoding,
@@ -54,11 +64,11 @@ fn the_selector_check_rejects_a_proof_shorter_than_a_selector() {
 #[test]
 fn test_journal_digest_binds_instance() {
     let aggregation = fake_aggregation();
-    let prepared = prepare_proof_for_verification(&aggregation).unwrap();
+    let prepared = prepare(&aggregation).unwrap();
 
     let mut mutated = aggregation.clone();
     mutated.instance.actions[0].action_tree_root = arm_core::Digest::from_bytes([0xEE; 32]);
-    let prepared_mutated = prepare_proof_for_verification(&mutated).unwrap();
+    let prepared_mutated = prepare(&mutated).unwrap();
 
     assert_ne!(
         prepared.journal_digest, prepared_mutated.journal_digest,
@@ -128,4 +138,39 @@ fn test_negate_g1_rejects_non_canonical_coordinates() {
         matches!(negate_g1(&x_is_modulus), Err(PAError::InvalidProof)),
         "a coordinate equal to the field modulus is not a canonical field element"
     );
+}
+
+/// env/<cluster>.env writes `RISC_ZERO_VERIFIER_SELECTOR` as `0x` and eight
+/// hex digits, in either case.
+#[test]
+fn selector_from_hex_reads_the_env_format() {
+    assert_eq!(selector_from_hex("0xe71e6620"), [0xe7, 0x1e, 0x66, 0x20]);
+    assert_eq!(selector_from_hex("0xDEADbeef"), [0xde, 0xad, 0xbe, 0xef]);
+    assert_eq!(selector_from_hex("0xffffffff"), [0xff; 4]);
+}
+
+#[test]
+#[should_panic(expected = "0x and eight hex digits")]
+fn selector_from_hex_refuses_a_value_without_the_prefix() {
+    selector_from_hex("e71e6620");
+}
+
+#[test]
+#[should_panic(expected = "0x and eight hex digits")]
+fn selector_from_hex_refuses_a_short_value() {
+    selector_from_hex("0xe71e662");
+}
+
+#[test]
+#[should_panic(expected = "0x and eight hex digits")]
+fn selector_from_hex_refuses_a_non_hex_digit() {
+    selector_from_hex("0xe71e662g");
+}
+
+#[test]
+fn is_zero_holds_only_for_all_zero_bytes() {
+    assert!(is_zero(&[0; 4]));
+    assert!(is_zero(&[]));
+    assert!(!is_zero(&[0, 0, 0, 1]));
+    assert!(!is_zero(&[1, 0, 0, 0]));
 }

@@ -1,5 +1,5 @@
 use crate::events::event_instruction_data;
-use crate::TransactionExecuted;
+use crate::events::TransactionExecuted;
 use anchor_lang::Discriminator;
 
 /// The self-CPI instruction data is Anchor's 8-byte event tag, then the event's
@@ -28,7 +28,7 @@ fn event_instruction_data_is_tag_then_discriminator_then_borsh() {
 #[test]
 fn event_instruction_data_is_tag_then_anchor_event_data_for_a_blob_event() {
     use anchor_lang::Event;
-    let event = crate::ResourcePayload {
+    let event = crate::events::ResourcePayload {
         tag: [9u8; 32],
         index: crate::U256::from(2usize),
         blob: (0..=200u8).collect(),

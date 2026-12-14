@@ -1,13 +1,10 @@
 {
   "name": "batch_groth16_rejected",
-  "format": "arm-risc0:Transaction(bincode)",
+  "format": "solana-protocol-adapter:Transaction(borsh)",
   "aggregation_strategy": "batch",
   "aggregation_proof_type": "groth16",
-  "selector": "0x73c457ba",
-  "tx_b64": "AAEAAABBAAAAAAAAAN3r1JRGQMqmMEfjhsrFL4JpSoGs8vtmLA0cM8gH35z6MBrh266ThcMLijPRNJCXha4/jJnDaI0TcAd2KVFyZu8cAAEEAQAAAAAAAHPEV7oonvQOm9r+xw1BTkS700b8tKnlJWNWimYjCkfidOoMNAmXPUAIECGn0MmCsiPxRlfl2nF/nNb3ndXq7eAqglhuEULn9zBbMGv5IPMGPeIZTfzKGyY6NafxKPSwgCvRTsMkI7OJSt6QBn4A7Hq5BhDEifLVCvKvYpwn9k1Dqx9/sxcrk9DTbHRJwDKaH8axL/n9YGaLTrf7Z1ED7YJ0YzGSEFJDs24txMv74gY3rMnim1Ms1hb7cVtcEuZ4OHwpA20Jrz+EzaKVPtGuQ5vTLhoPBAAydfptLzvo/t38k6FKwizzgfhFjbUJppPvj8M4Zva8FVUESgi0Fk412Oyr7SROeEgquFi8HvrSUc9W8GlhdWDlqiKZUCjcwq88lTF88VPMHS+DhEXbeuxDHfnuiocfQOeqXgZPwFZjPvjGD6t7BgAAAAAAAAAA",
-  "tx_tampered_b64": "",
-  "consumed_nullifiers_b64": [
-    "n0wfvxh2kMl9zj6hdi52glkAtLYZS4+KD2srn5Q2c6U="
-  ],
+  "selector": "0xe71e6620",
+  "tx_b64": "AAAAAEEAAADd69SURkDKpjBH44bKxS+CaUqBrPL7ZiwNHDPIB9+c+jAa4duuk4XDC4oz0TSQl4WuP4yZw2iNE3AHdilRcmbvHAQBAADnHmYgL21e8UtzL6C8ewT1YqgUBpEyZZXa2GGHQ4DQfD65srwdRD/FVj26buo27pqd5r0b4ALr89jQrkubZsNqtEp+Oibx2zwsrOyAg3clRzA1b3pN8vGcin6bsvY2YqFyDWkgCYc9/DqiQksARix3cvfNqAUZBb2z1Nie5ZQ1xdFhhooL7S1KgQ66XzFvrHPRvOHtlsS7NY/JnSeieCL8fXScNQgoinczSIJKKq223I1LRdR8q/Fk8ZvlbjkcFzDzrtIfG2WivTih49zjFhumR/UI+Tldq/gySCLgIwIuaRdP3VAR8K6L8cqmLMtH4/UxaNMcAFERD4ob2Tft62nbUfTpacwdL4OERdt67EMd+e6Khx9A56peBk/AVmM++MYPq3sG",
+  "consumed_nullifiers_b64": [],
   "created_commitments_b64": []
 }

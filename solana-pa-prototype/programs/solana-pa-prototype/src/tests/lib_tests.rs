@@ -1,39 +1,55 @@
-use crate::tests::utils::create_minimal_transaction;
-use arm_core::transaction::Transaction;
-use arm_core::Digest;
-
-mod fixture_tests {
-    use super::*;
+mod txdata_expiry_bounds_tests {
+    use crate::tests::utils::{assert_anchor_err, create_test_pa_state};
+    use crate::validate_expiry_bounds;
 
     #[test]
-    fn test_digest_bincode_layout() {
-        let digest = Digest::from_bytes([
-            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
-            0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c,
-            0x1d, 0x1e, 0x1f, 0x20,
-        ]);
-        let serialized = bincode::serialize(&digest).unwrap();
-        assert_eq!(serialized.len(), 32);
-
-        let deserialized: Digest = bincode::deserialize(&serialized).unwrap();
-        assert_eq!(digest, deserialized);
+    fn validate_expiry_bounds_accepts_exactly_the_configured_window() {
+        let state = create_test_pa_state();
+        let slot = 1_000;
+        let min = slot + state.min_expiry_slots;
+        let max = slot + state.max_expiry_slots;
+        assert!(
+            validate_expiry_bounds(&state, slot, min).is_ok(),
+            "the earliest allowed slot"
+        );
+        assert!(
+            validate_expiry_bounds(&state, slot, max).is_ok(),
+            "the latest allowed slot"
+        );
+        assert_anchor_err!(
+            validate_expiry_bounds(&state, slot, min - 1),
+            TxDataExpiryTooSoon
+        );
+        assert_anchor_err!(
+            validate_expiry_bounds(&state, slot, max + 1),
+            TxDataExpiryTooLate
+        );
     }
 
+    /// Near the end of the slot range both bounds saturate at u64::MAX
+    /// instead of overflowing: the last slot is accepted, an earlier one
+    /// below the minimum is refused.
     #[test]
-    fn test_transaction_bincode_roundtrip() {
-        let tx = create_minimal_transaction();
-        let serialized = bincode::serialize(&tx).unwrap();
-        let deserialized: Transaction = bincode::deserialize(&serialized).unwrap();
-
-        assert_eq!(tx, deserialized);
+    fn validate_expiry_bounds_saturates_near_the_last_slot() {
+        let state = create_test_pa_state();
+        let slot = u64::MAX - 50;
+        assert!(
+            state.min_expiry_slots > 50,
+            "the minimum must reach past u64::MAX here"
+        );
+        assert!(validate_expiry_bounds(&state, slot, u64::MAX).is_ok());
+        assert_anchor_err!(
+            validate_expiry_bounds(&state, slot, u64::MAX - 1),
+            TxDataExpiryTooSoon
+        );
     }
 }
 
 mod settle_order_tests {
     use crate::error::PAError;
+    use crate::events::ActionExecuted;
     use crate::settle::process_action;
     use crate::tests::utils::{consumed, created};
-    use crate::ActionExecuted;
     use arm_core::aggregation_instance::{ActionAggregated, AggregationResourceInstance};
     use arm_core::Digest;
 
@@ -115,5 +131,58 @@ mod settle_order_tests {
                 .collect::<Vec<_>>(),
             "the resources up to the failing one are visited, in list order"
         );
+    }
+}
+
+/// pa-evm's `riscZeroVerifierPaused()`, which its initializer also checks:
+/// the router's verifier entry for the build's selector says whether the
+/// router has emergency-stopped that verifier, and only that entry is read.
+mod verifier_pause_tests {
+    use crate::tests::utils::{assert_anchor_err, make_account_info_with_data};
+    use crate::verifier_router::accounts::VerifierEntry;
+    use crate::{verifier_paused, RISC_ZERO_VERIFIER_ROUTER, RISC_ZERO_VERIFIER_SELECTOR};
+    use anchor_lang::prelude::*;
+
+    fn entry_key() -> Pubkey {
+        Pubkey::find_program_address(
+            &[b"verifier", &RISC_ZERO_VERIFIER_SELECTOR],
+            &RISC_ZERO_VERIFIER_ROUTER,
+        )
+        .0
+    }
+
+    fn entry_data(estopped: bool) -> Vec<u8> {
+        let mut data = Vec::new();
+        VerifierEntry {
+            selector: RISC_ZERO_VERIFIER_SELECTOR,
+            verifier: Pubkey::new_unique(),
+            estopped,
+        }
+        .try_serialize(&mut data)
+        .expect("VerifierEntry serializes");
+        data
+    }
+
+    #[test]
+    fn reads_the_estop_of_the_entry_for_the_builds_selector() {
+        let key = entry_key();
+        for estopped in [false, true] {
+            make_account_info_with_data!(entry, &key, owner: &RISC_ZERO_VERIFIER_ROUTER,
+                lamports: 1, data: entry_data(estopped), signer: false, writable: false, executable: false);
+            assert_eq!(
+                verifier_paused(&entry).expect("the build's entry is read"),
+                estopped,
+                "verifier_paused must report the entry's estop flag"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_an_entry_another_program_owns() {
+        let impostor = Pubkey::new_unique();
+        let key = entry_key();
+        make_account_info_with_data!(entry, &key, owner: &impostor,
+            lamports: 1, data: entry_data(false), signer: false, writable: false, executable: false);
+        assert_anchor_err!(verifier_paused(&entry), InvalidVerifierEntry);
     }
 }

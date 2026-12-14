@@ -21,6 +21,7 @@ import {
   deriveNullifierAccounts,
   buildSettleRemainingAccounts,
   setExpiryBounds,
+  EMPTY_TRANSACTION,
   settleBuilder,
   settleFromTxDataBuilder,
   pauseAsOwner,
@@ -28,7 +29,7 @@ import {
 } from "./utils/adapterSuite";
 
 describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
-  const { funder, uploadTxData, initTxData, keepTxData, closeTxData, settleFixtureViaTxData } = useAdapterSuite();
+  const { funder, uploadTxData, initTxData, keepTxData, closeTxData, uploadAndSettle } = useAdapterSuite();
 
   const setSchemaVersion = (version: number) =>
     program.methods
@@ -130,18 +131,18 @@ describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
         run: () => denyLogicRefs(program, provider.wallet.publicKey, [{ logicRef: randomRef(), consumed: true }]).rpc(),
       },
       {
-        name: "settle",
+        name: "execute",
         run: async () => {
-          // Tiny payload on purpose: the guard fires during account validation,
-          // before the payload is parsed, and a real fixture exceeds the
-          // transaction size limit when passed inline.
-          const payload = Buffer.from([0, 1, 2, 3]);
+          // The transaction of nothing on purpose: the guard fires during
+          // account validation, before the transaction is processed, and a
+          // real fixture exceeds the transaction size limit when passed
+          // inline.
           const payer = await funder.fresh(2);
-          return settleBuilder(payer.publicKey, payload).signers([payer]).rpc();
+          return settleBuilder(payer.publicKey, EMPTY_TRANSACTION).signers([payer]).rpc();
         },
       },
       {
-        name: "settle_from_txdata",
+        name: "execute_from_txdata",
         run: () =>
           settleFromTxDataBuilder(
             settleAuthority.publicKey,
@@ -159,7 +160,7 @@ describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
           const fx = await loadFixture("wrong_root.json");
           const payload = Buffer.from(fx.tx_b64, "base64");
           const remaining = buildSettleRemainingAccounts(deriveNullifierAccounts(fx.consumed_nullifiers_b64));
-          return settleFixtureViaTxData(payload, remaining, { newRootMarker: DUMMY_ROOT_MARKER });
+          return uploadAndSettle(payload, remaining, { newRootMarker: DUMMY_ROOT_MARKER });
         },
       },
       {

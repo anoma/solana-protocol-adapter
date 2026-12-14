@@ -1,7 +1,6 @@
 //! Error types for the Protocol Adapter.
 
 use anchor_lang::prelude::*;
-use arm_solana::SolanaArmError;
 
 /// Protocol Adapter errors.
 #[error_code]
@@ -15,8 +14,12 @@ pub enum PAError {
     // Root marker errors
     #[msg("Commitment tree root does not exist in historical set")]
     NonExistingRoot,
-    #[msg("Root marker is missing for, does not match, or is passed without a root this settlement produces")]
+    #[msg("Root marker account does not match the root this settlement produces")]
     RootPdaMismatch,
+    #[msg("Settlement creates commitments but passes no root marker")]
+    RootMarkerMissing,
+    #[msg("Settlement creates no commitments but passes a root marker")]
+    RootMarkerUnexpected,
 
     // TxData errors
     #[msg("TxData has expired")]
@@ -47,34 +50,36 @@ pub enum PAError {
     InvalidProof,
     #[msg("Verifier router call failed (verifier may be estopped)")]
     VerifierRouterFailed,
-    #[msg("Aggregation required: non-aggregated proofs not enabled")]
-    AggregationRequired,
     #[msg("Proof selector does not match expected selector")]
     RiscZeroVerifierSelectorMismatch,
+    /// pa-evm's `RiscZeroProofTooShort`: the proof is shorter than the four
+    /// bytes of a selector.
+    #[msg("The aggregation proof is shorter than a RISC Zero verifier selector")]
+    RiscZeroProofTooShort,
 
     // External call errors
     #[msg("Invalid external call blob encoding")]
     InvalidExternalCallBlob,
     #[msg("Forwarder account does not match the program the external call names")]
-    UnregisteredForwarder,
+    ForwarderProgramMismatch,
     #[msg("External call output verification failed")]
     ForwarderCallOutputMismatch,
 
-    // Delta proof errors
-    #[msg("Delta proof verification failed")]
-    DeltaProofVerificationFailed,
+    // Delta proof errors: pa-evm's `DeltaProof`, and OpenZeppelin's
+    // `ECDSA.recover` it calls.
     #[msg("Delta mismatch: transaction is not balanced")]
     DeltaMismatch,
-    #[msg("Invalid delta proof format")]
-    InvalidDeltaProof,
     #[msg("Delta point not on secp256k1 curve")]
     PointNotOnCurve,
-    #[msg("Expected delta proof, got witness")]
-    ExpectedDeltaProof,
-
-    // Aggregation instance binding errors
-    #[msg("Aggregation instance compliance VK does not match the compliance circuit VK")]
-    ComplianceVkMismatch,
+    /// No key is recovered from the delta proof.
+    #[msg("The delta proof is no ECDSA signature a key is recovered from")]
+    ECDSAInvalidSignature,
+    /// The delta proof is not 65 bytes.
+    #[msg("The delta proof is not a 65-byte ECDSA signature")]
+    ECDSAInvalidSignatureLength,
+    /// The delta proof's `s` is above half the group order: malleable.
+    #[msg("The delta proof's s is above half the secp256k1 group order")]
+    ECDSAInvalidSignatureS,
     /// pa-evm's `UnacceptedKindTreeRoot`.
     #[msg("The transaction's kind tree root is neither the stored one nor the empty kind tree's")]
     UnacceptedKindTreeRoot,
@@ -96,6 +101,8 @@ pub enum PAError {
     RiscZeroVerifierPaused,
     #[msg("Account is not the verifier router's entry for this deployment's selector")]
     InvalidVerifierEntry,
+    #[msg("Account is not this build's RISC Zero verifier router program")]
+    InvalidVerifierRouter,
 
     // Merkle tree errors
     #[msg("Commitment tree is full (2^32 leaves)")]
@@ -129,12 +136,6 @@ pub enum PAError {
     #[msg("A resource's logic ref is on the denylist for its side")]
     ResourceWithDeniedLogicRef,
 
-    // Initialization, as pa-evm's zero-value rejections
-    #[msg("Zero verifier router not allowed")]
-    ZeroRiscZeroVerifierRouterNotAllowed,
-    #[msg("Zero proof selector not allowed")]
-    ZeroRiscZeroVerifierSelectorNotAllowed,
-
     // Ownership, as OpenZeppelin's Ownable
     /// `OwnableUnauthorizedAccount`: the signer is not the owner.
     #[msg("The signer is not the adapter's owner")]
@@ -146,18 +147,8 @@ pub enum PAError {
     // Upgrades
     #[msg("Buffer is not a loader buffer holding a program")]
     InvalidUpgradeBuffer,
-}
-
-impl From<SolanaArmError> for PAError {
-    fn from(e: SolanaArmError) -> Self {
-        match e {
-            SolanaArmError::MissingAggregation => PAError::AggregationRequired,
-            SolanaArmError::AmbiguousTransaction => PAError::InvalidTransactionData,
-            SolanaArmError::ExpectedDeltaProof => PAError::ExpectedDeltaProof,
-            SolanaArmError::InvalidDeltaProof => PAError::InvalidDeltaProof,
-            SolanaArmError::DeltaPointNotOnCurve => PAError::PointNotOnCurve,
-            SolanaArmError::DeltaProofVerificationFailed => PAError::DeltaProofVerificationFailed,
-            SolanaArmError::DeltaMismatch => PAError::DeltaMismatch,
-        }
-    }
+    /// OpenZeppelin Initializable's `InvalidInitialization`: the adapter is
+    /// already initialized.
+    #[msg("The protocol adapter is already initialized")]
+    InvalidInitialization,
 }

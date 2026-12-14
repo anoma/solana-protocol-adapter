@@ -11,7 +11,7 @@ import { assert } from "chai";
 import { initializeAdapter } from "../../client/instructions";
 import { upgradeAuthority } from "../../client/upgrade";
 import { PAUSED_MOCK_SELECTOR, VERIFIER_ROUTER_ID, getVerifierEntryPda } from "../../client/verifier";
-import { EMPTY_TREE_ROOT_INITIAL } from "../utils/constants";
+import { PADDING_LEAF } from "../utils/constants";
 import { assertFails } from "../utils/helpers";
 import {
   PROOF_SELECTOR,
@@ -27,18 +27,14 @@ import {
 describe("protocol-adapter (initialize)", () => {
   const { funder } = useAdapterSuite({ initialize: false });
   // `initialize` signed by the wallet, the upgrade authority, with the
-  // suite's owner, router and selector unless a test overrides one.
-  const init = ({
-    owner = provider.wallet.publicKey,
-    router = VERIFIER_ROUTER_ID,
-    selector = Array.from(PROOF_SELECTOR),
-  } = {}) => initializeAdapter(program, provider.wallet.publicKey, owner, router, selector);
+  // suite's owner unless a test overrides it.
+  const init = (owner = provider.wallet.publicKey) => initializeAdapter(program, provider.wallet.publicKey, owner);
 
   it("rejects initialization by a non-upgrade-authority signer", async () => {
-    // Needs an adapter that was never initialized — otherwise the `init`
-    // constraint on `pa_state` would fail with
-    // "already in use" before the AUTH-01 constraint on `program_data` is
-    // ever reached, which would prove nothing about this fix.
+    // Needs an adapter that was never initialized — otherwise the
+    // constraint on `pa_state` would refuse it with InvalidInitialization
+    // before the AUTH-01 constraint on `program_data` is ever reached,
+    // which would prove nothing about this fix.
     assert.isFalse(
       await paStateExists(),
       "PAState is already initialized; the AUTH-01 rejection test needs a " +
@@ -65,31 +61,17 @@ describe("protocol-adapter (initialize)", () => {
 
   // Mirrors OwnableUpgradeable's initializer: OwnableInvalidOwner(address(0)).
   it("rejects a zero owner", () =>
-    assertFails(init({ owner: PublicKey.default }).rpc(), { program, error: "OwnableInvalidOwner" }));
+    assertFails(init(PublicKey.default).rpc(), { program, error: "OwnableInvalidOwner" }));
 
-  // Mirrors pa-evm's constructor: ZeroRiscZeroVerifier{Router,Selector}NotAllowed.
-  it("rejects a zero verifier router", () =>
-    assertFails(init({ router: PublicKey.default }).rpc(), { program, error: "ZeroRiscZeroVerifierRouterNotAllowed" }));
-
-  it("rejects a zero proof selector", () =>
-    assertFails(init({ selector: [0, 0, 0, 0] }).rpc(), { program, error: "ZeroRiscZeroVerifierSelectorNotAllowed" }));
-
-  // Mirrors pa-evm's initializer's sanity check: RiscZeroVerifierPaused. The
-  // localnet router registers PAUSED_MOCK_SELECTOR with its estop set.
-  it("rejects a verifier the router has paused", () =>
-    assertFails(init({ selector: Array.from(PAUSED_MOCK_SELECTOR) }).rpc(), {
-      program,
-      error: "RiscZeroVerifierPaused",
-    }));
-
-  it("rejects an account other than the router's verifier entry for the selector", () =>
+  it("rejects an account other than the router's verifier entry for the build's selector", () =>
     assertFails(
       init()
         .accountsPartial({ verifierEntry: getVerifierEntryPda(PAUSED_MOCK_SELECTOR)[0] })
         .rpc(),
       {
         program,
-        error: "InvalidVerifierEntry",
+        error: "ConstraintSeeds",
+        account: "verifier_entry",
       },
     ));
 
@@ -105,16 +87,12 @@ describe("protocol-adapter (initialize)", () => {
       PublicKey.findProgramAddressSync([Buffer.from("upgrade_authority")], program.programId)[0].toBase58(),
       "the program's upgrade authority is its PDA, so only `upgrade` upgrades it",
     );
-    assert.deepEqual(
-      Buffer.from(state.kindTreeRoot),
-      EMPTY_TREE_ROOT_INITIAL,
-      "initialize must store the empty kind tree's root",
-    );
+    assert.deepEqual(Buffer.from(state.kindTreeRoot), PADDING_LEAF, "initialize must store the empty kind tree's root");
     assert.isFalse(state.paused, "the adapter starts unpaused");
     assert.equal(state.nextIndex.toNumber(), 0, "the tree starts empty");
     assert.equal(state.currentDepth, 0, "the tree starts at depth 0, as pa-evm's");
     assert.deepEqual(state.frontier, [], "the empty tree has no left siblings");
-    assert.deepEqual(Buffer.from(state.root as number[]), EMPTY_TREE_ROOT_INITIAL, "the root is the empty tree's");
+    assert.deepEqual(Buffer.from(state.root as number[]), PADDING_LEAF, "the root is the empty tree's");
     // pa-evm's initializer sets the owner (OwnershipTransferred from the zero
     // address), adds the empty tree's root (CommitmentTreeRootAdded) and
     // installs the empty kind tree (KindTreeRootUpdated), in that
@@ -128,8 +106,23 @@ describe("protocol-adapter (initialize)", () => {
     );
     assert.equal(events[0].data.previousOwner.toBase58(), PublicKey.default.toBase58(), "from no owner");
     assert.equal(events[0].data.newOwner.toBase58(), provider.wallet.publicKey.toBase58(), "to the initial owner");
-    assert.deepEqual(Buffer.from(events[1].data.root), EMPTY_TREE_ROOT_INITIAL, "the empty tree's root");
-    assert.deepEqual(Buffer.from(events[2].data.kindTreeRoot), EMPTY_TREE_ROOT_INITIAL, "the empty kind tree's root");
-    assert.equal(events[3].data.version.toNumber(), 4, "the state's schema version, 4");
+    assert.deepEqual(Buffer.from(events[1].data.root), PADDING_LEAF, "the empty tree's root");
+    assert.deepEqual(Buffer.from(events[2].data.kindTreeRoot), PADDING_LEAF, "the empty kind tree's root");
+    assert.equal(events[3].data.version.toNumber(), 5, "the state's schema version, 5");
+  });
+
+  // pa-evm's RISC_ZERO_VERIFIER_ROUTER() and RISC_ZERO_VERIFIER_SELECTOR():
+  // the build's, which the suite's fixtures are proven for.
+  it("reports the build's verifier router and selector", async () => {
+    assert.equal(
+      (await program.methods.riscZeroVerifierRouter().view()).toBase58(),
+      VERIFIER_ROUTER_ID.toBase58(),
+      "the router the local validator loads",
+    );
+    assert.deepEqual(
+      Buffer.from(await program.methods.riscZeroVerifierSelector().view()),
+      PROOF_SELECTOR,
+      "the selector the fixtures' seals carry",
+    );
   });
 });

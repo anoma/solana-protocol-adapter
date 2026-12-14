@@ -20,16 +20,9 @@ The owner can replace the program binary, which means it could deploy code that 
 Prerequisites:
 
 1. A funded wallet for the target cluster (per-cluster defaults and the `--wallet` flag: `scripts/ops.sh` usage). `deploy` checks the balance against its own size-based estimate before building and refuses with the amount needed.
-2. The three initialization parameters, exported as environment variables. `initialize` makes `PA_OWNER` the owner and pins the router and selector for the lifetime of the deployment — there is no safe default, and no way to change the router or selector later:
-
-   ```sh
-   export PA_OWNER=<the owner's pubkey>
-   export PA_VERIFIER_ROUTER=<verifier router program ID>
-   export PA_PROOF_SELECTOR=<4-byte hex selector>
-   ```
-
-   Running `deploy pa` without them set prints the current devnet values, which are defined once in `scripts/validator-deploy.sh` and recorded in the cluster's deployment record.
-3. Each program's address in `env/<cluster>.env`, and, for a program not yet deployed to the cluster, its keypair's path in the uncommitted `env/<cluster>.keys.env` (`env/README.md`). A deploy refuses a keypair whose address is not the one `env/<cluster>.env` gives the program; a new address is a new line in `env/<cluster>.env`, committed with the deployment record.
+2. The owner, exported as `PA_OWNER` (`export PA_OWNER=<the owner's pubkey>`). `initialize` makes it the owner; there is no safe default.
+3. The RISC Zero verifier router and the selector of the verifier the adapter accepts proofs for, `RISC_ZERO_VERIFIER_ROUTER` and `RISC_ZERO_VERIFIER_SELECTOR` in `env/<cluster>.env`. The build compiles both in, as pa-evm's implementation takes them at construction: an upgrade to a build with another selector moves the deployment to that verifier. The router must route the selector to a verifier it has not paused, or `initialize` refuses it.
+4. Each program's address in `env/<cluster>.env`, and, for a program not yet deployed to the cluster, its keypair's path in the uncommitted `env/<cluster>.keys.env` (`env/README.md`). A deploy refuses a keypair whose address is not the one `env/<cluster>.env` gives the program; a new address is a new line in `env/<cluster>.env`, committed with the deployment record.
 
 Procedure:
 
@@ -44,7 +37,7 @@ On devnet and mainnet, `deploy pa` publishes the IDL and stops before `initializ
 
 On localnet, `deploy pa` publishes no IDL and initializes at once.
 
-`deploy` builds the production binary by default and verifies that `close_markers_batch` — a development-only instruction that deletes nullifier markers, i.e. replay protection — is absent from it. Passing `--dev-teardown` opts into the development build, which carries `close_markers_batch`; it is refused on every cluster but localnet, so a live deployment never has an instruction that deletes replay protection.
+`deploy` and `upgrade` ship each target's deterministic `solana-verify` build (Verified builds, below), made at the cluster's addresses and build configuration (`env/<cluster>.env`) immediately before shipping, and verify that `close_markers_batch` — a development-only instruction that deletes nullifier markers, i.e. replay protection — is absent from its production IDL. Whatever another build left in `target/deploy` is never shipped. Passing `--dev-teardown` opts into the development build, which carries `close_markers_batch`; it is refused on every cluster but localnet, so a live deployment never has an instruction that deletes replay protection.
 
 `idl-publish` stores each program's production IDL (`idl-publish pa` or `btf`; both by default) in the program's canonical Program Metadata IDL account on chain, so explorers and generic Anchor clients decode the deployment's instructions and events without out-of-band files. It rebuilds the production IDL (which self-checks that no dev-only instruction leaks into it), writes it through the `@solana-program/program-metadata` library (`client/programMetadata.ts`), then verifies the cluster serves exactly the published file. Its signer must be the program's upgrade authority, so it runs only before `initialize`: `deploy` runs it, and a rerun of `idl-publish` repeats it when that step failed.
 
@@ -69,7 +62,9 @@ To ship new code to an existing deployment: `./scripts/dev.sh upgrade --cluster 
 - Every instruction that reads the state account refuses it when byte 8 is not the binary's own version, `txdata_init` included. `txdata_write`, `txdata_close`, and `txdata_close_expired` never load `PAStateAccount`, so they keep working against a foreign version regardless of migration status, letting uploaders reclaim rent mid-migration. An upgrade to a layout-changing binary therefore stops the rest of the adapter cold until the account is migrated; nothing misreads old bytes.
 - The refusal surfaces as one of two errors depending on the account's bytes. When the old account still deserializes under the new binary's layout — a version-byte mismatch only — the error is `UnsupportedStateSchema`. When it does not (a re-serialization shorter than an earlier one leaves stale bytes past its end, where a newer layout reads its appended fields), Anchor's `AccountDidNotDeserialize` surfaces first, because account deserialization runs before constraints. Either way the instruction is refused before it runs.
 
-A release that changes the layout ships its migration with it, the counterpart of the call pa-evm's owner passes to `upgradeToAndCall`: an instruction run once, right after upgrading the program in place and before any other instruction, signed by whoever held the ownership in the previous build. It declares the state account unchecked (the typed layout cannot read it), requires this program as owner and the previous version at byte 8, parses the previous layout (never reinterpreting its bytes: a shorter re-serialization leaves stale bytes past its end), reallocates the account, and writes the new layout with the new version; the signer pays the rent difference. Only the version byte has a fixed offset (byte 8); a new layout may add, remove or reorder the other fields, which is why the migration parses the previous layout. The release that brings the migration also brings a test that starts from the previous build and runs the upgrade path: `tests/upgrade/<program>.ts`, on a validator of its own that loads the build in `tests/fixtures/previous/`.
+A release that changes the layout ships its migration with it, the counterpart of the call pa-evm's owner passes to `upgradeToAndCall`: an instruction run once, right after upgrading the program in place and before any other instruction, signed by whoever held the ownership in the previous build. It declares the state account unchecked (the typed layout cannot read it), requires this program as owner and the previous version at byte 8, parses the previous layout (never reinterpreting its bytes: a shorter re-serialization leaves stale bytes past its end), reallocates the account, and writes the new layout with the new version; the signer pays the rent difference. Only the version byte has a fixed offset (byte 8); a new layout may add, remove or reorder the other fields, which is why the migration parses the previous layout. It announces the new schema version with `Initialized`, as OpenZeppelin's `reinitializer(n)` does.
+
+This build reads schema version 5, the layout the deployed builds write, so it ships no migration. The upgrade path is tested from the build deployed before it: `tests/upgrade/<program>.ts`, on a validator of its own that loads the build in `tests/fixtures/previous/` (its `mock/` for the mock suite).
 
 When a release must ship together with new builds of the deployment's forwarders, keep settlement paused (`pause`) from the first upgrade to the last. Pause from a checkout of the release the deployment runs: a release that changes the layout has scripts that read the state account in the layout its migration writes.
 
@@ -79,16 +74,16 @@ The development build's `dev_set_schema_version` instruction exists only to test
 
 ### Verified (reproducible) builds
 
-The deployed PA should be the deterministic `solana-verify` Docker build, so the on-chain bytes are checkable against this repo:
+Every program `deploy` and `upgrade` ship is the deterministic `solana-verify` Docker build, so the on-chain bytes are checkable against this repo:
 
 ```sh
 ./scripts/dev.sh verify-build --cluster devnet      # build + compare against deployed
-./scripts/dev.sh upgrade pa --cluster devnet --prebuilt   # ship that exact artifact
+./scripts/dev.sh upgrade pa --cluster devnet        # build again + ship that build
 ```
 
-`verify-build` needs solana-verify 0.5.2 (`cargo install solana-verify --version 0.5.2 --locked`). It builds with the pinned image (`[workspace.metadata.cli]` in `Cargo.toml` selects it — keep it in lockstep with `flake.nix`) for SBPF v3, the architecture every build of these programs targets, and fails loudly if the deployed program doesn't match. **A normal build overwrites the artifact with non-matching bytes** — after any `anchor-build`, `release-build`, `anchor-test`, `idl-publish`, or `deploy`/`upgrade` without `--prebuilt`, rerun `verify-build` before an upgrade you intend to keep verified. `verify-build` builds only the PA. To validate the artifact behaviorally before shipping, with every program's production binary in `target/deploy` (`release-build`, then `verify-build`) and the `PA_*` initialization variables exported: `dev.sh validator` (backgrounded), `dev.sh deploy --cluster localnet --prebuilt`, `dev.sh anchor-test --cluster localnet --prebuilt`.
+The deterministic build needs solana-verify 0.5.2 (`cargo install solana-verify --version 0.5.2 --locked`). It builds with the pinned image (`[workspace.metadata.cli]` in `Cargo.toml` selects it — keep it in lockstep with `flake.nix`) for SBPF v3, the architecture every build of these programs targets. `verify-build` builds only the PA, and fails loudly if the deployed program doesn't match; it reads the deployed program at confirmed commitment, so it runs straight after an upgrade. `upgrade-check`, which CI runs, initializes the harness's deterministic build of the PA (which `harness-programs --check` holds to the source) on a fresh local validator, upgrades it through its own `upgrade` as on a live cluster, and requires the result to be that build. The upgrade script requires the program to run the buffer's code afterwards, so an upgrade that ships anything but the deterministic build fails CI. To validate the build behaviorally before shipping, with the `PA_*` initialization variables exported: `dev.sh validator` (backgrounded), `dev.sh deploy --cluster localnet`, `dev.sh anchor-test --cluster localnet` (which runs against the validator already running).
 
-The integration-test harness ships the deterministic builds of the four programs it loads, the PA, the mock verifier, the test forwarder and the block-time forwarder (`HARNESS_PROGRAMS` in `scripts/ops.sh`), at the local addresses (`crates/integration-test/programs/`), so a repository pinning the harness runs exactly the programs of the tag it pins. A change to any of these programs' source changes its build: rewrite the copies in the same change with `./scripts/dev.sh harness-programs`, which CI's Harness Programs job checks (`harness-programs --check`). Like `verify-build`, it overwrites `target/deploy`.
+The integration-test harness ships the deterministic builds of the four programs it loads, the PA, the mock verifier, the test forwarder and the block-time forwarder (`HARNESS_PROGRAMS` in `scripts/ops.sh`), at the local addresses (`crates/integration-test/programs/`), so a repository pinning the harness runs exactly the programs of the tag it pins. A change to any of these programs' source changes its build: rewrite the copies in the same change with `./scripts/dev.sh harness-programs`, which CI's Harness Programs job checks (`harness-programs --check`).
 
 The deployment is then reproduced and checked with:
 
@@ -132,7 +127,7 @@ A pause halts settlement, as pa-evm's owner does with `pause()`: for a suspected
 
 Both are owner-only. `pause` is refused while already paused (`EnforcedPause`) and `unpause` while not paused (`ExpectedPause`), as OpenZeppelin's Pausable refuses them; each emits `Paused` / `Unpaused` with the signer, as `Paused(account)` / `Unpaused(account)` do. The commands are idempotent: they do nothing when the adapter is already in the requested state.
 
-What pauses: `settle` and `settle_from_txdata` reject every transaction with `EnforcedPause`. Those are the only two instructions gated on the flag, as `execute` is pa-evm's only `whenNotPaused` function.
+What pauses: `execute` and `execute_from_txdata` reject every transaction with `EnforcedPause`. Those are the only two instructions gated on the flag, as `execute` is pa-evm's only `whenNotPaused` function.
 
 What keeps working: everything else. All accounts (PAState, the commitment tree, nullifier and root markers) remain on chain and readable. Transaction-data upload accounts can still be closed and their rent reclaimed by their owners. Expiry configuration, the kind tree root, the denylist, upgrades, and moving the ownership still function.
 
@@ -140,7 +135,7 @@ A pause is as permanent as the ownership's custody: the owner can unpause. To ma
 
 ### The second kill switch: the verifier
 
-Settlement also depends on RISC0's verifier router (the program pinned at `initialize`). The router keeps its own per-verifier emergency stop, checked inside the router during the verification call — the PA does not check it and cannot: a failed cross-program invocation aborts the whole transaction, so the PA never sees the error to translate it. As in pa-evm V2, the adapter reports the two separately: `PAStateAccount.paused` is its own pause, and the `risc_zero_verifier_paused` view (read by simulation, as pa-evm's `riscZeroVerifierPaused()`) reads the router's verifier entry for the deployment's selector. `initialize` refuses a verifier the router has already paused (`RiscZeroVerifierPaused`), as pa-evm's initializer does.
+Settlement also depends on RISC0's verifier router (the build's `RISC_ZERO_VERIFIER_ROUTER`). The router keeps its own per-verifier emergency stop, checked inside the router during the verification call — the PA does not check it and cannot: a failed cross-program invocation aborts the whole transaction, so the PA never sees the error to translate it. As in pa-evm V2, the adapter reports the two separately: `PAStateAccount.paused` is its own pause, and the `risc_zero_verifier_paused` view (read by simulation, as pa-evm's `riscZeroVerifierPaused()`) reads the router's verifier entry for the deployment's selector. `initialize` refuses a verifier the router has already paused (`RiscZeroVerifierPaused`), as pa-evm's initializer does.
 
 Diagnosis is by transaction logs: a router-side stop shows the router program's own `SelectorDeactivated` error in the failed transaction's logs, clearly distinct from a proof failure. Whether anyone outside this project can trip that switch depends on who owns the router deployment — the current owner is in the cluster's deployment record.
 

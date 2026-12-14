@@ -21,7 +21,7 @@ import { BlockTimeForwarder } from "../../target/types/block_time_forwarder";
 import { ProtocolAdapter } from "../../target/types/protocol_adapter";
 import { TestForwarder } from "../../target/types/test_forwarder";
 import { MockVerifier } from "../../target/types/mock_verifier";
-import { MAX_COMPUTE_UNIT_LIMIT, initializeAdapter, pauseAdapter } from "../../client/instructions";
+import { initializeAdapter, pauseAdapter } from "../../client/instructions";
 import { parseCpiEvents } from "../../client/events";
 import { confirmedProvider } from "../../client/provider";
 import { deployedExecutableHash, executableHash, programDataCode } from "../../client/upgrade";
@@ -35,10 +35,12 @@ import {
   getRouterPda,
   getVerifierEntryPda,
   GROTH16_VERIFIER_ID,
+  GROTH16_VERIFIER_V3_0_ID,
   MOCK_SELECTOR,
   VERIFIER_ROUTER_ID,
 } from "../../client/verifier";
-import { EMPTY_TREE_ROOT_INITIAL } from "./constants";
+import { PADDING_LEAF_BYTES } from "../../client/constants";
+import { SETTLE_COMPUTE_UNIT_LIMIT, SETTLE_HEAP_FRAME_BYTES } from "@anomaorg/pa-solana-client";
 import { createdCommitmentsOf, type Fixture, loadFixture, parseSelectorFromFixture, requireFixture } from "./fixtures";
 import {
   confirmedTransaction,
@@ -46,7 +48,6 @@ import {
   initTxData as initTxDataOf,
   makeFunder,
   sendSettlementV1,
-  SETTLE_HEAP_FRAME_BYTES,
   solanaCli,
   TxDataUpload,
   uploadTxData as uploadTxDataTo,
@@ -84,12 +85,16 @@ function verifierOf(program: PublicKey, rejectionCode: number, malformedProofCod
   };
 }
 
-function verifierForSelector(selector: Buffer): Verifier {
+export function verifierForSelector(selector: Buffer): Verifier {
   const hex = selector.toString("hex");
   switch (hex) {
-    // groth_16_verifier: VerificationError, PairingError
-    case "73c457ba":
+    // groth_16_verifier (risc0 3.1.0): VerificationError, PairingError
+    case "e71e6620":
       return verifierOf(GROTH16_VERIFIER_ID, 6000, 6003);
+    // groth_16_verifier (risc0 3.0.0), which tests/upgrade/'s previous build
+    // is initialized with
+    case "73c457ba":
+      return verifierOf(GROTH16_VERIFIER_V3_0_ID, 6000, 6003);
     // mock-verifier (programs/mock-verifier, localnet only): ClaimDigestMismatch
     // (it reads no curve points; offset 6600 keeps it disjoint)
     case MOCK_SELECTOR.toString("hex"):
@@ -119,7 +124,7 @@ export function deriveRootPda(root: Buffer): PublicKey {
 // accepts it directly, without a marker — so this PDA never exists on-chain. It's used purely as a syntactically
 // valid placeholder address; its value is irrelevant for those tests since
 // the instruction fails earlier.
-export const DUMMY_ROOT_MARKER = deriveRootPda(EMPTY_TREE_ROOT_INITIAL);
+export const DUMMY_ROOT_MARKER = deriveRootPda(PADDING_LEAF_BYTES);
 
 export function predictRootMarkerPda(createdCommitments: Buffer[]): Promise<PublicKey | null> {
   return predictRootMarkerPdaOf(program, paState, createdCommitments);
@@ -130,12 +135,10 @@ export function deriveNullifierAccounts(nullifierB64s: string[]): AccountMeta[] 
 }
 
 /**
- * `initialize` signed by `payer`, making the provider wallet the owner, with
- * the verifier router and the fixture's selector every spec file deploys
- * with. Callers add `.signers()` when the payer is not the provider wallet.
+ * `initialize` signed by `payer`, making the provider wallet the owner.
+ * Callers add `.signers()` when the payer is not the provider wallet.
  */
-export const buildInitialize = (payer: PublicKey) =>
-  initializeAdapter(program, payer, provider.wallet.publicKey, VERIFIER_ROUTER_ID, Array.from(PROOF_SELECTOR));
+export const buildInitialize = (payer: PublicKey) => initializeAdapter(program, payer, provider.wallet.publicKey);
 
 export async function paStateExists(): Promise<boolean> {
   return (await provider.connection.getAccountInfo(paState)) !== null;
@@ -266,17 +269,17 @@ export async function upgradeThroughProgram(
   await waitForSlotPast(provider.connection, tx.slot);
 }
 
-/** The full CU budget and, unless `heapFrame` is false, the 256 KiB heap frame settlement needs. */
+/** The compute limit a submitter states and, unless `heapFrame` is false, the heap frame settlement needs. */
 function settleBudget(heapFrame: boolean) {
   return [
-    ComputeBudgetProgram.setComputeUnitLimit({ units: MAX_COMPUTE_UNIT_LIMIT }),
+    ComputeBudgetProgram.setComputeUnitLimit({ units: SETTLE_COMPUTE_UNIT_LIMIT }),
     ...(heapFrame ? [ComputeBudgetProgram.requestHeapFrame({ bytes: SETTLE_HEAP_FRAME_BYTES })] : []),
   ];
 }
 
 /**
- * `settle_from_txdata` with the full CU budget and, unless `heapFrame` is
- * false, the 256 KiB heap frame settlement needs.
+ * `execute_from_txdata` with a submitter's compute limit and, unless `heapFrame` is
+ * false, the heap frame settlement needs.
  */
 export function settleFromTxDataBuilder(
   authority: PublicKey,
@@ -287,7 +290,7 @@ export function settleFromTxDataBuilder(
   heapFrame = true,
 ) {
   return program.methods
-    .settleFromTxdata(uploadId)
+    .executeFromTxdata(uploadId)
     .accountsPartial({
       paState,
       txData,
@@ -304,19 +307,36 @@ export function settleFromTxDataBuilder(
 }
 
 /**
- * `settle` of the inline `payload`, paid by `payer`, with the full CU budget
- * and, unless `heapFrame` is false, the 256 KiB heap frame. Its produced-root
- * marker is the dummy one: every inline settlement the suite sends is one
- * expected to be rejected.
+ * The adapter's `Transaction` of nothing: no actions, empty proofs, the zero
+ * kind tree root. The adapter refuses it, after the checks of its accounts
+ * and its pause.
+ */
+export const EMPTY_TRANSACTION = {
+  actions: [],
+  deltaProof: Buffer.alloc(0),
+  aggregationProof: Buffer.alloc(0),
+  kindTreeRoot: Array(32).fill(0),
+};
+
+/** The adapter's `Transaction` a fixture's `tx_b64` encodes. */
+export function transactionOf(txB64: string) {
+  return program.coder.types.decode("transaction", Buffer.from(txB64, "base64"));
+}
+
+/**
+ * `execute` of `transaction` inline, paid by `payer`, with a submitter's compute
+ * budget and, unless `heapFrame` is false, the settlement heap frame. Its
+ * produced-root marker is the dummy one: every inline settlement the suite
+ * sends is one expected to be rejected.
  */
 export function settleBuilder(
   payer: PublicKey,
-  payload: Buffer,
+  transaction: typeof EMPTY_TRANSACTION,
   remainingAccounts: AccountMeta[] = [],
   heapFrame = true,
 ) {
   return program.methods
-    .settle(payload)
+    .execute(transaction)
     .accountsPartial({
       paState,
       payer,
@@ -329,6 +349,24 @@ export function settleBuilder(
     })
     .remainingAccounts(remainingAccounts)
     .preInstructions(settleBudget(heapFrame));
+}
+
+/**
+ * Send `execute` whose argument is `payload` as it is, bytes that need not
+ * encode a `Transaction`, paid and signed by `payer`, with a submitter's compute limit
+ * and the settlement heap frame: what a client that sends malformed calldata
+ * sends. `execute` has one argument, so its instruction data is its IDL
+ * discriminator then the argument's bytes.
+ */
+export async function sendRawExecute(
+  payer: Keypair,
+  payload: Buffer,
+  remainingAccounts: AccountMeta[] = [],
+): Promise<string> {
+  const ix = await settleBuilder(payer.publicKey, EMPTY_TRANSACTION, remainingAccounts).instruction();
+  const { discriminator } = program.idl.instructions.find((i) => i.name === "execute")!;
+  ix.data = Buffer.concat([Buffer.from(discriminator), payload]);
+  return provider.sendAndConfirm(new anchor.web3.Transaction().add(...settleBudget(true), ix), [payer]);
 }
 
 type TxDataEntry = { uploadId: anchor.BN; txData: PublicKey; authority: Keypair };
@@ -381,7 +419,6 @@ export function useAdapterSuite(options: { initialize?: boolean } = {}) {
       .accountsPartial({
         txData: entry.txData,
         authority: entry.authority.publicKey,
-        refund: entry.authority.publicKey,
       })
       .signers([entry.authority])
       .rpc();
@@ -395,17 +432,17 @@ export function useAdapterSuite(options: { initialize?: boolean } = {}) {
   }
 
   /**
-   * Upload `payload` under `authority` and settle it from the upload in one
-   * v1 transaction, the shape a submitter sends a settlement too large for
-   * one transaction in. The produced-root marker is `newRootMarker`, or
-   * predicted from `createdCommitments`.
+   * Upload `payload` under a fresh funded authority and settle it from the
+   * upload in one v1 transaction, the shape a submitter sends a settlement
+   * too large for one transaction in. The produced-root marker is
+   * `newRootMarker`, or predicted from `createdCommitments`.
    */
   async function uploadAndSettle(
-    authority: Keypair,
     payload: Buffer,
     remainingAccounts: AccountMeta[],
     options?: { newRootMarker?: PublicKey | null; createdCommitments?: Buffer[] },
   ): Promise<string> {
+    const authority = await funder.fresh(2);
     const { uploadId, txData } = await uploadTxData(authority, payload);
     // A settlement expected to succeed must predict its produced-root marker
     // from the transaction's created commitments; one expected to fail passes
@@ -430,14 +467,6 @@ export function useAdapterSuite(options: { initialize?: boolean } = {}) {
     return sendSettlementV1(provider, [settle], [authority]);
   }
 
-  async function settleFixtureViaTxData(
-    payload: Buffer,
-    remainingAccounts: AccountMeta[],
-    options?: { newRootMarker?: PublicKey | null; createdCommitments?: Buffer[] },
-  ): Promise<string> {
-    return uploadAndSettle(await funder.fresh(2), payload, remainingAccounts, options);
-  }
-
   /**
    * Settle the fixture `fixtureName`, whose one external call is the
    * block-time forwarder's, asserting first that it is unsettled. Returns the
@@ -446,7 +475,7 @@ export function useAdapterSuite(options: { initialize?: boolean } = {}) {
   async function settleUnsettledFixture(fixtureName: string): Promise<string> {
     await assertFixtureUnsettled(fixtureName);
     const f = await loadFixture(fixtureName);
-    return settleFixtureViaTxData(
+    return uploadAndSettle(
       Buffer.from(f.tx_b64, "base64"),
       buildSettleRemainingAccounts(deriveNullifierAccounts(f.consumed_nullifiers_b64)),
       { createdCommitments: createdCommitmentsOf(f) },
@@ -537,7 +566,6 @@ export function useAdapterSuite(options: { initialize?: boolean } = {}) {
     closeTxData,
     keepTxData,
     uploadAndSettle,
-    settleFixtureViaTxData,
     settleUnsettledFixture,
     settleFixture,
   };

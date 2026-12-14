@@ -26,7 +26,7 @@ pub fn derive_nullifier_pda(
 
 /// Check that a nullifier has not been spent, then create its marker PDA,
 /// adopting a System-owned empty placeholder at that address if one already
-/// exists (see `create_or_adopt_marker`).
+/// exists (see `create_or_adopt_pda`).
 ///
 /// This function performs an atomic check-and-create-or-adopt operation:
 /// 1. Verify the provided marker account matches the expected PDA
@@ -69,12 +69,13 @@ pub fn check_and_create_nullifier_marker<'info>(
         &[bump],
     ];
 
-    crate::marker::create_or_adopt_marker(
+    crate::marker::create_or_adopt_pda(
         program_id,
         signer_seeds,
         payer,
         marker,
         system_program,
+        0, // existence alone is the record
         lamports,
     )
 }

@@ -79,7 +79,6 @@ fn tx_data_space_is_the_encoding_of_its_payload() {
         let account = TxDataAccount {
             bump: 1,
             authority: Pubkey::new_unique(),
-            refund: Pubkey::new_unique(),
             written_len: 0,
             expires_slot: 0,
             payload: vec![0; len],

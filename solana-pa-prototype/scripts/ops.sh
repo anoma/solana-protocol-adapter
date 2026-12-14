@@ -47,19 +47,24 @@ Commands:
                          program's canonical Program Metadata IDL account;
                          signer must be the upgrade authority, so only
                          before init)
-  test [--cluster <c>] [spec file...]
-                         No cluster (or localnet): full deterministic local
-                         integration flow, every spec file on one validator.
-                         devnet/mainnet: proves a fixture set for the
-                         deployment (new salt, PA_KIND_TREE), then runs the
+  anchor-test [--cluster <c>] [--mode <m>] [spec file...]
+                         No cluster: full deterministic local integration
+                         flow, every spec file on one validator it starts.
+                         With a cluster (localnet: the validator already
+                         running): proves a real fixture set for the
+                         deployment (new salt, PA_KIND_TREE; through the
+                         workers queue when QUEUE_BASE_URL is set, else
+                         locally), then runs the
                          spec files that build on any state, without the
                          tests tagged @localnet, against the programs
-                         deployed there; refused when the wallet holds an
-                         owner's role (a stored owner, or an upgrade
-                         authority that is not the program's PDA). Spec files
-                         (paths under tests/) restrict the run to them.
-  build-dev [--no-idl]   Build all programs (dev-teardown enabled), no deploy
-  build-release          Build the production binaries, no deploy (verifies
+                         deployed there; on devnet/mainnet, refused when the
+                         wallet holds an owner's role (a stored owner, or an
+                         upgrade authority that is not the program's PDA).
+                         Spec files (paths under tests/) restrict the run to
+                         them.
+  anchor-build           Build all programs (dev-teardown enabled, no IDL),
+                         no deploy: a compile check
+  release-build          Build the production binaries, no deploy (verifies
                          each production IDL is its development IDL minus
                          the declared dev-only instructions)
   idl-write              Write the committed IDLs: the PA's production IDL to
@@ -68,14 +73,19 @@ Commands:
                          idls/test_forwarder.json
   idl-check              Fail when a committed IDL is not the IDL a fresh
                          production build produces
+  fmt                    Format check: cargo fmt for the workspace, prettier
+                         for the TypeScript (installs the locked packages)
   clippy                 Lint every program, and each one with dev features
                          again with them enabled
-  unit-test              The Rust unit tests (cargo test --workspace) at the
+  test                   The Rust unit tests (cargo test --workspace) at the
                          local addresses, then the adapter's event signature
                          and IDL seed tests, which need its idl-build feature
   verify-build [--cluster <c>]
                          Deterministic solana-verify Docker build of the PA;
                          with a cluster, compares against the deployed hash
+  upgrade-check [--wallet <path>]
+                         On a fresh local validator, initialize and upgrade the
+                         PA; require the result to be the deterministic build
   harness-programs [--check]
                          Deterministic builds of the four programs the
                          integration-test harness loads (the PA, the mock
@@ -95,22 +105,29 @@ Commands:
                          E2E_RUNTIME=cluster, which runs only a consumer's
                          explicit settlement e2e tests (the forwarder's
                          wrap/transfer/unwrap)
+  fixture-gen-lint       fixture-gen's format check, and clippy, warnings
+                         denied
+  fixture-gen-test       fixture-gen's tests (mock proving: circuits
+                         constrained natively, nothing is proven)
   validator              Start the local test validator (RISC0 verifier stack
                          and Program Metadata program copied from devnet,
                          marker fixtures preloaded)
   refresh-devnet-programs --url <rpc>
                          Replace the committed copy of the devnet programs
                          (devnet-programs/) with devnet's current state
-  validator-deploy       Build, start the validator with all programs
+  validator-deploy [--mode <m>]
+                         Build, start the validator with all programs
                          loaded at genesis, and keep it running
   lock-check             Fail when a Cargo.lock is not the resolution of its
                          manifests, or the lockfiles pin a shared package
                          differently
 
 Flags:
-  --cluster <c>    Target cluster (required except test/unit-test/build-dev/build-release/
-                   idl-write/idl-check/clippy/validator/validator-deploy/harness-programs/harness-lint/
-                   harness-test/lock-check; optional for verify-build). Program addresses
+Each command takes only the flags and arguments shown for it, and refuses
+any other.
+
+  --cluster <c>    Target cluster: required by the cluster operations,
+                   optional for anchor-test and verify-build. Program addresses
                    come from env/localnet.env and, for another cluster,
                    env/<cluster>.env on top; a
                    first deploy reads each program's keypair path from the
@@ -119,30 +136,29 @@ Flags:
   --wallet <path>  Wallet keypair. Defaults: devnet → scripts/devnet-wallet.json,
                    localnet → ~/.config/solana/id.json, mainnet → none (required).
                    The wallet must exist; nothing is auto-generated.
+                   With --cluster, and for upgrade-check (its validator's
+                   payer and the PA's owner).
   --url <rpc>      The cluster's RPC endpoint. devnet and mainnet have no
                    default: pass --url or set DEVNET_RPC_URL / MAINNET_RPC_URL
-                   (the operator's RPC provider, never the public endpoint)
-  --no-idl         build-dev: skip IDL generation (faster compile check)
+                   (the operator's RPC provider, never the public endpoint).
+                   With --cluster, and for refresh-devnet-programs.
   --dev-teardown   deploy/upgrade: build with the dev-teardown feature
                    (close_markers_batch enabled). Localnet only.
-  --prebuilt       deploy/upgrade: ship the existing target/deploy artifacts
-                   without rebuilding (for verify-build output); test: run the
-                   cluster run against the programs already deployed (a
-                   running local validator included)
-  --mode <m>       test: real runs the suite against Groth16 fixtures and
+  --mode <m>       anchor-test: real runs the suite against Groth16 fixtures and
                    the devnet-cloned verifier; mock runs it against mock
-                   fixtures and the localnet mock verifier. mock is
-                   localnet-only. Default: PA_TEST_MODE, else real.
+                   fixtures and the localnet mock verifier, and is refused
+                   with --cluster. validator-deploy: builds the PA with
+                   that mode's verifier selector.
+                   Default: PA_TEST_MODE, else real.
 
 Initialization parameters (required by deploy/init when the PA is a target):
   PA_OWNER             The adapter's initial owner (base58), who alone pauses,
                        upgrades and configures it, as pa-evm's initialOwner.
-  PA_VERIFIER_ROUTER   RISC0 verifier router program ID (base58).
-                       Devnet: ${VERIFIER_ROUTER}
-  PA_PROOF_SELECTOR    4-byte Groth16 verifier selector (hex).
-                       Devnet: ${GROTH16_SELECTOR}
 
-The PA starts on the empty kind tree; set-kind-tree-root installs another.
+The PA verifies through the RISC Zero verifier router and selector its build
+compiles in (RISC_ZERO_VERIFIER_ROUTER, RISC_ZERO_VERIFIER_SELECTOR in
+env/<cluster>.env), as pa-evm's implementation holds them as immutables. It
+starts on the empty kind tree; set-kind-tree-root installs another.
 USAGE
   exit 1
 }
@@ -154,15 +170,56 @@ TARGET=""
 CLUSTER=""
 WALLET_OVERRIDE=""
 RPC_OVERRIDE=""
-NO_IDL=false
 DEV_TEARDOWN=false
-PREBUILT=false
 CHECK=false
 E2E=false
 TEST_MODE="${PA_TEST_MODE:-real}"
 SPEC_FILES=()
+GIVEN_FLAGS=()
+
+# What each command takes: its flags, and "target" for the [target] argument
+# (anchor-test takes spec files in its place). Anything else given to it is
+# refused.
+CLUSTER_FLAGS="--cluster --wallet --url"
+declare -A COMMAND_FLAGS=(
+  [deploy]="target ${CLUSTER_FLAGS} --dev-teardown"
+  [upgrade]="target ${CLUSTER_FLAGS} --dev-teardown"
+  [idl-publish]="target ${CLUSTER_FLAGS}"
+  [init]="$CLUSTER_FLAGS"
+  [set-kind-tree-root]="$CLUSTER_FLAGS"
+  [deny-logic-refs]="$CLUSTER_FLAGS"
+  [pause]="$CLUSTER_FLAGS"
+  [unpause]="$CLUSTER_FLAGS"
+  [status]="$CLUSTER_FLAGS"
+  [balance]="$CLUSTER_FLAGS"
+  [anchor-test]="${CLUSTER_FLAGS} --mode"
+  [verify-build]="$CLUSTER_FLAGS"
+  [anchor-build]=""
+  [release-build]=""
+  [idl-write]=""
+  [idl-check]=""
+  [fmt]=""
+  [clippy]=""
+  [test]=""
+  [upgrade-check]="--wallet"
+  [harness-programs]="--check"
+  [harness-lint]=""
+  [harness-test]="--e2e"
+  [fixture-gen-lint]=""
+  [fixture-gen-test]=""
+  [validator]=""
+  [refresh-devnet-programs]="--url"
+  [validator-deploy]="--mode"
+  [lock-check]=""
+)
+
+# True when COMMAND takes <flag> (or "target").
+takes() {
+  [[ " ${COMMAND_FLAGS[$COMMAND]} " == *" $1 "* ]]
+}
 
 while [[ $# -gt 0 ]]; do
+  [[ "$1" != --* ]] || GIVEN_FLAGS+=("$1")
   case "$1" in
     --cluster)
       [[ $# -ge 2 ]] || { echo "❌ --cluster requires a value" >&2; exit 1; }
@@ -179,16 +236,8 @@ while [[ $# -gt 0 ]]; do
       RPC_OVERRIDE="$2"
       shift 2
       ;;
-    --no-idl)
-      NO_IDL=true
-      shift
-      ;;
     --dev-teardown)
       DEV_TEARDOWN=true
-      shift
-      ;;
-    --prebuilt)
-      PREBUILT=true
       shift
       ;;
     --check)
@@ -211,7 +260,7 @@ while [[ $# -gt 0 ]]; do
     *)
       if [[ -z "$COMMAND" ]]; then
         COMMAND="$1"
-      elif [[ "$COMMAND" == "test" ]]; then
+      elif [[ "$COMMAND" == "anchor-test" ]]; then
         SPEC_FILES+=("$1")
       elif [[ -z "$TARGET" ]]; then
         TARGET="$1"
@@ -224,8 +273,31 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-validate_test_mode "$TEST_MODE"
 [[ -n "$COMMAND" ]] || usage
+if [[ ! -v COMMAND_FLAGS[$COMMAND] ]]; then
+  echo "❌ Unknown command: ${COMMAND}" >&2
+  usage
+fi
+for flag in "${GIVEN_FLAGS[@]}"; do
+  if ! takes "$flag"; then
+    echo "❌ ${COMMAND} takes no ${flag}" >&2
+    exit 1
+  fi
+done
+if [[ -n "$TARGET" ]] && ! takes target; then
+  echo "❌ ${COMMAND} takes no target (got '${TARGET}')" >&2
+  exit 1
+fi
+# --wallet and --url name the cluster's signer and endpoint: a command whose
+# cluster is optional takes them only with one.
+if takes --cluster && [[ -z "$CLUSTER" && ( -n "$WALLET_OVERRIDE" || -n "$RPC_OVERRIDE" ) ]]; then
+  echo "❌ ${COMMAND} takes --wallet and --url only with --cluster" >&2
+  exit 1
+fi
+# PA_TEST_MODE is read only by the commands that take --mode.
+if takes --mode; then
+  validate_test_mode "$TEST_MODE"
+fi
 
 # ---------- cluster resolution ----------
 
@@ -295,7 +367,25 @@ get_wallet_pubkey() {
 
 get_balance() {
   # Returns numeric SOL balance (e.g. "3.5")
-  solana balance --keypair "$WALLET" --url "$RPC_URL" | awk '{print $1}'
+  solana balance --keypair "$WALLET" --url "$RPC_URL" --output json | jq -r '.lamports / 1e9'
+}
+
+# The account at <address> as the RPC's getAccountInfo gives it (JSON), or
+# "null" when no account exists there; a failed request exits. Callers test
+# its status explicitly: it runs in conditions, where set -e does not apply.
+account_info() {
+  local address="$1" request response
+  request="$(jq -cn --arg address "$address" \
+    '{jsonrpc: "2.0", id: 1, method: "getAccountInfo", params: [$address, {encoding: "base64", commitment: "confirmed"}]}')"
+  if ! response="$(curl -fsS "$RPC_URL" -H 'Content-Type: application/json' -d "$request")"; then
+    echo "❌ getAccountInfo ${address} failed" >&2
+    exit 1
+  fi
+  if ! jq -e 'has("result")' <<<"$response" >/dev/null; then
+    echo "❌ getAccountInfo ${address} failed: ${response}" >&2
+    exit 1
+  fi
+  jq -c '.result.value' <<<"$response"
 }
 
 ensure_balance() {
@@ -315,16 +405,17 @@ ensure_balance() {
 }
 
 # True when <program_id> is a program on the cluster, false when no account
-# exists there; any other failure (an unreachable RPC) exits.
+# exists there; an account there that is no program, or a failed read, exits.
 is_deployed() {
-  local program_id="$1" out
-  if out="$(solana program show "$program_id" --url "$RPC_URL" 2>&1)"; then
-    return 0
-  fi
-  if [[ "$out" == "Error: Unable to find the account ${program_id}" ]]; then
+  local program_id="$1" info
+  info="$(account_info "$program_id")" || exit 1
+  if [[ "$info" == null ]]; then
     return 1
   fi
-  echo "❌ solana program show ${program_id} failed: ${out}" >&2
+  if jq -e '.executable' <<<"$info" >/dev/null; then
+    return 0
+  fi
+  echo "❌ ${program_id} on ${CLUSTER} is an account but no program" >&2
   exit 1
 }
 
@@ -359,7 +450,7 @@ extend_program_data_if_needed() {
   local program_id="$2"
   is_deployed "$program_id" || return 0
   local current_len new_len shortfall
-  current_len="$(solana program show "$program_id" --url "$RPC_URL" | awk '/^Data Length:/ {print $3}')"
+  current_len="$(solana program show "$program_id" --url "$RPC_URL" --output json | jq -r '.dataLen')"
   [[ "$current_len" =~ ^[0-9]+$ ]] || { echo "❌ Could not read the data length of ${program_id}" >&2; exit 1; }
   new_len="$(stat -c %s "target/deploy/${name}.so")"
   (( new_len > current_len )) || return 0
@@ -427,9 +518,9 @@ upgrade_through_program() {
   program_id="$(get_program_id "$name")"
   extend_program_data_if_needed "$name" "$program_id"
   echo "Writing ${name}'s code to a buffer..."
-  output="$(solana program write-buffer "target/deploy/${name}.so" --keypair "$WALLET" --url "$RPC_URL")"
+  output="$(solana program write-buffer "target/deploy/${name}.so" --keypair "$WALLET" --url "$RPC_URL" --output json)"
   echo "$output"
-  buffer="$(awk '/^Buffer:/ {print $2}' <<<"$output")"
+  buffer="$(jq -r '.buffer // empty' <<<"$output")"
   if [[ -z "$buffer" ]]; then
     echo "❌ solana program write-buffer printed no buffer address" >&2
     exit 1
@@ -443,30 +534,14 @@ upgrade_through_program() {
   print_explorer_link "$program_id"
 }
 
+# Build what deploy/upgrade ships, into target/deploy/: by default the
+# production IDLs and types the TS scripts import, then each target's
+# deterministic build at this cluster's addresses and build configuration,
+# the binary verify-build and a remote verification reproduce. The build runs
+# here, immediately before shipping, so the binary shipped is never whatever
+# another build (a development, mock-selector or other cluster's build) last
+# left in target/deploy/.
 build_for_deploy() {
-  if [[ "$PREBUILT" == "true" ]]; then
-    if [[ "$DEV_TEARDOWN" == "true" ]]; then
-      echo "❌ --prebuilt and --dev-teardown are contradictory: --prebuilt deploys" >&2
-      echo "   existing artifacts without building anything." >&2
-      exit 1
-    fi
-    # Deploy the artifacts already in target/deploy/ — the path for shipping
-    # a solana-verify deterministic build, which a rebuild here would clobber —
-    # with the production IDLs and types the upgrade's script imports.
-    local t so
-    for t in $(resolve_targets "$TARGET"); do
-      so="target/deploy/${PROGRAM_BY_TARGET[$t]}.so"
-      if [[ ! -f "$so" ]]; then
-        echo "❌ --prebuilt: ${so} does not exist. Build it first (e.g. verify-build" >&2
-        echo "   for the PA's deterministic artifact, build-release for the rest)." >&2
-        exit 1
-      fi
-    done
-    echo "    Deploying prebuilt artifacts from target/deploy/ (no build)."
-    build_release_idls
-    return 0
-  fi
-
   if [[ "$DEV_TEARDOWN" == "true" ]]; then
     if [[ "$ALLOW_DEV_TEARDOWN" != "true" ]]; then
       echo "❌ --dev-teardown is refused on ${CLUSTER}: close_markers_batch deletes" >&2
@@ -475,9 +550,15 @@ build_for_deploy() {
       exit 1
     fi
     build_programs_dev
-  else
-    build_programs_release
+    return 0
   fi
+
+  local t
+  build_release_idls
+  for t in $(resolve_targets "$TARGET"); do
+    deterministic_build "${PROGRAM_BY_TARGET[$t]}"
+    assert_release_idl_lacks_dev_only "${PROGRAM_BY_TARGET[$t]}"
+  done
 }
 
 # The path of <name>'s keypair, from the uncommitted env/<cluster>.keys.env
@@ -527,13 +608,8 @@ program_id_args() {
 }
 
 require_init_params() {
-  if [[ -z "${PA_OWNER:-}" || -z "${PA_VERIFIER_ROUTER:-}" || -z "${PA_PROOF_SELECTOR:-}" ]]; then
-    echo "❌ Missing PA_OWNER, PA_VERIFIER_ROUTER and/or PA_PROOF_SELECTOR." >&2
-    echo "   initialize sets the owner and pins the verifier router and proof" >&2
-    echo "   selector for the lifetime of the deployment; there is no safe default." >&2
-    echo "   Devnet values:" >&2
-    echo "     PA_VERIFIER_ROUTER=${VERIFIER_ROUTER}" >&2
-    echo "     PA_PROOF_SELECTOR=${GROTH16_SELECTOR}" >&2
+  if [[ -z "${PA_OWNER:-}" ]]; then
+    echo "❌ Missing PA_OWNER: initialize sets the adapter's owner, and there is no safe default." >&2
     exit 1
   fi
 }
@@ -716,18 +792,14 @@ cmd_status() {
   echo ""
 
   # PAState PDA
-  local pa_pid pa_state_addr out
+  local pa_pid pa_state_addr pa_state
   pa_pid="$(get_program_id "protocol_adapter")"
-  pa_state_addr="$(solana find-program-derived-address "$pa_pid" string:pa_state --url "$RPC_URL" | awk 'NR == 1 { print $1 }')"
-  if [[ -n "$pa_state_addr" ]]; then
-    if out="$(solana account "$pa_state_addr" --url "$RPC_URL" 2>&1)"; then
-      echo "PAState PDA: ✅ initialized — ${pa_state_addr}"
-    elif [[ "$out" == "Error: AccountNotFound: pubkey=${pa_state_addr}" ]]; then
-      echo "PAState PDA: not initialized — ${pa_state_addr}"
-    else
-      echo "❌ solana account ${pa_state_addr} failed: ${out}" >&2
-      exit 1
-    fi
+  pa_state_addr="$(solana find-program-derived-address "$pa_pid" string:pa_state --output json | jq -r '.address')"
+  pa_state="$(account_info "$pa_state_addr")" || exit 1
+  if [[ "$pa_state" == null ]]; then
+    echo "PAState PDA: not initialized — ${pa_state_addr}"
+  else
+    echo "PAState PDA: ✅ initialized — ${pa_state_addr}"
   fi
 }
 
@@ -740,13 +812,20 @@ cmd_balance() {
 # table has the Solana version pinned there.
 SOLANA_VERIFY_VERSION="0.5.2"
 
-# Deterministic build of program <name> at the loaded program addresses, into
-# target/deploy/<name>.so. solana-verify builds in a container from the
-# repository alone, passing its trailing arguments to `cargo build`; the
-# program addresses go in as cargo [env] configuration, which a remote
-# verification repeats.
+# The configuration env/<cluster>.env holds besides the program addresses,
+# which the adapter compiles in: its RISC Zero verifier.
+BUILD_CONFIG_VARS=(RISC_ZERO_VERIFIER_ROUTER RISC_ZERO_VERIFIER_SELECTOR)
+
+# Deterministic build of program <name> at the loaded program addresses and
+# build configuration, into target/deploy/<name>.so. solana-verify builds in a
+# container from the repository alone, passing its trailing arguments to
+# `cargo build`; the addresses and BUILD_CONFIG_VARS go in as cargo [env]
+# configuration, which a remote verification repeats.
 deterministic_build() {
-  local library="$1" name address_config=()
+  local library="$1" name var env_config=()
+  # The container's cargo re-resolves a Cargo.lock its manifests disagree
+  # with, which would build, and ship, an unreviewed dependency graph.
+  ensure_lockfile_sync
   # A missing solana-verify fails the substitution ("command not found") and
   # the comparison both.
   if [[ "$(solana-verify --version)" != "solana-verify ${SOLANA_VERIFY_VERSION}" ]]; then
@@ -755,35 +834,51 @@ deterministic_build() {
     exit 1
   fi
   for name in "${PROGRAM_NAMES[@]}"; do
-    address_config+=(--config "env.$(program_id_var "$name")=\"$(get_program_id "$name")\"")
+    env_config+=(--config "env.$(program_id_var "$name")=\"$(get_program_id "$name")\"")
   done
-  checked_sbf_build solana-verify build --library-name "$library" --arch "$SBPF_ARCH" -- "${address_config[@]}"
+  for var in "${BUILD_CONFIG_VARS[@]}"; do
+    env_config+=(--config "env.${var}=\"${!var}\"")
+  done
+  checked_sbf_build solana-verify build --library-name "$library" --arch "$SBPF_ARCH" -- "${env_config[@]}"
 }
 
 # The programs the integration-test harness loads, as it ships them: the
 # deterministic builds at the local addresses (env/localnet.env), so a
 # consumer pinning the harness by tag runs exactly the program of that tag.
-HARNESS_PROGRAMS=(protocol_adapter mock_verifier test_forwarder block_time_forwarder)
+# Each entry is <program>, written as <program>.so, or, for a build with
+# another verifier selector compiled in, <program>:<binary>:<selector>: the
+# adapter for the mock verifier the harness's local runtime registers,
+# beside the one for devnet's Groth16 verifier its e2e cases settle through.
+HARNESS_PROGRAMS=(
+  "protocol_adapter"
+  "protocol_adapter:protocol_adapter_mock.so:${MOCK_SELECTOR}"
+  "mock_verifier"
+  "test_forwarder"
+  "block_time_forwarder"
+)
 HARNESS_DIR="${PROJECT_DIR}/../crates/integration-test"
 HARNESS_PROGRAMS_DIR="${HARNESS_DIR}/programs"
+FIXTURE_GEN_DIR="${PROJECT_DIR}/tools/fixture-gen"
 
 # Build the harness programs deterministically and write them to
 # HARNESS_PROGRAMS_DIR; with --check, fail instead when a committed binary is
 # not, byte for byte, the fresh build.
 cmd_harness_programs() {
-  local name built committed failed=0
-  for name in "${HARNESS_PROGRAMS[@]}"; do
-    deterministic_build "$name"
+  local entry name binary selector built committed failed=0
+  for entry in "${HARNESS_PROGRAMS[@]}"; do
+    IFS=: read -r name binary selector <<<"$entry"
+    binary="${binary:-${name}.so}"
+    RISC_ZERO_VERIFIER_SELECTOR="${selector:-$RISC_ZERO_VERIFIER_SELECTOR}" deterministic_build "$name"
     built="target/deploy/${name}.so"
-    committed="${HARNESS_PROGRAMS_DIR}/${name}.so"
+    committed="${HARNESS_PROGRAMS_DIR}/${binary}"
     if [[ "$CHECK" == "true" ]]; then
       if [[ ! -f "$committed" ]]; then
         echo "❌ ${committed} is missing; write it with ./scripts/dev.sh harness-programs." >&2
         failed=1
       elif cmp -s "$built" "$committed"; then
-        echo "✅ ${name}: the committed binary is the deterministic build"
+        echo "✅ ${binary}: the committed binary is the deterministic build"
       else
-        echo "❌ ${name}: the committed binary is not the deterministic build; rewrite it with ./scripts/dev.sh harness-programs." >&2
+        echo "❌ ${binary}: the committed binary is not the deterministic build; rewrite it with ./scripts/dev.sh harness-programs." >&2
         failed=1
       fi
     else
@@ -832,9 +927,8 @@ cmd_idl_check() {
 
 # Deterministic (verifiable) build of the PA via solana-verify's pinned
 # Docker image; with a cluster, also compares against the deployed program's
-# hash. The resulting target/deploy/protocol_adapter.so is the artifact that
-# must be shipped (deploy/upgrade --prebuilt) for verification to succeed —
-# any local rebuild produces different bytes.
+# hash. deploy and upgrade ship this same build, made at their cluster's
+# addresses and build configuration.
 cmd_verify_build() {
   deterministic_build protocol_adapter
 
@@ -843,18 +937,49 @@ cmd_verify_build() {
   echo "Built executable hash: ${built}"
 
   if [[ -n "$CLUSTER" ]]; then
-    local pid deployed
-    pid="$(get_program_id "protocol_adapter")"
-    deployed="$(solana-verify get-program-hash -u "$RPC_URL" "$pid")"
-    echo "Deployed program hash: ${deployed} (${pid}, ${CLUSTER})"
-    if [[ "$built" == "$deployed" ]]; then
-      echo "✅ Deployed program matches the deterministic build."
-    else
-      echo "❌ Deployed program does NOT match the deterministic build."
-      echo "   Ship the artifact with: ./scripts/dev.sh upgrade pa --cluster ${CLUSTER} --prebuilt"
-      exit 1
-    fi
+    require_deployed_pa_is "$built"
   fi
+}
+
+# Require the PA deployed on CLUSTER to have executable hash <hash>. It is
+# read at the commitment deploy and upgrade confirm at: solana-verify's
+# get-program-hash reads finalized state, which still holds the previous
+# program for about 32 slots after an upgrade.
+require_deployed_pa_is() {
+  local expected="$1" pid dump="target/verify/protocol_adapter.deployed.so" deployed
+  pid="$(get_program_id "protocol_adapter")"
+  mkdir -p target/verify
+  solana program dump --commitment confirmed -u "$RPC_URL" "$pid" "$dump"
+  deployed="$(solana-verify get-executable-hash "$dump")"
+  echo "Deployed program hash: ${deployed} (${pid}, ${CLUSTER})"
+  if [[ "$deployed" != "$expected" ]]; then
+    echo "❌ Deployed program does NOT match the deterministic build (${expected})." >&2
+    echo "   Ship it with: ./scripts/dev.sh upgrade pa --cluster ${CLUSTER}" >&2
+    exit 1
+  fi
+  echo "✅ Deployed program matches the deterministic build."
+}
+
+# The check, which CI runs, that upgrade ships the deterministic build and
+# nothing else, through the path a live adapter takes. On a fresh local
+# validator the harness's deterministic build of the PA, which
+# harness-programs --check holds to the source, is initialized (so its
+# upgrade authority is its own PDA and upgrade goes through its `upgrade`),
+# then upgraded. upgrade-program.ts requires the program to run the buffer's
+# code after the upgrade, and this check requires it to run the harness's
+# build, so the buffer the upgrade shipped is that build.
+cmd_upgrade_check() {
+  local harness_pa="${HARNESS_PROGRAMS_DIR}/protocol_adapter.so" expected
+  expected="$(solana-verify get-executable-hash "$harness_pa")"
+  trap 'stop_validator' EXIT INT TERM
+  start_validator --upgradeable-program "$(get_program_id protocol_adapter)" "$harness_pa" "$WALLET"
+  PA_OWNER="$(solana-keygen pubkey "$WALLET")"
+  export PA_OWNER
+  prepare_pa_script
+  init_pa
+  TARGET=pa
+  cmd_upgrade
+  require_deployed_pa_is "$expected"
 }
 
 # Publish each target program's production IDL on chain as the program's
@@ -875,14 +1000,15 @@ cmd_idl_publish() {
     require_deployed "$(get_program_id "${PROGRAM_BY_TARGET[$t]}")" "$t" "deploy ${t}"
   done
 
-  build_programs_release
+  build_release_idls
 
   for t in $targets; do
+    assert_release_idl_lacks_dev_only "${PROGRAM_BY_TARGET[$t]}"
     publish_idl "${PROGRAM_BY_TARGET[$t]}"
   done
 }
 
-# Publish <name>'s production IDL, built by build_programs_release, as the
+# Publish <name>'s production IDL, built by build_release_idls, as the
 # program's canonical Program Metadata IDL account, and check the cluster
 # serves exactly that file.
 publish_idl() {
@@ -891,7 +1017,7 @@ publish_idl() {
   run_ts scripts/publish-idl.ts "$idl_path"
 }
 
-cmd_test() {
+cmd_anchor_test() {
   require_cmd yarn
   require_cmd node
 
@@ -966,7 +1092,7 @@ cmd_test() {
     PA_FIXTURE_DIR="$fixture_dir" \
     PA_FIXTURE_SALT="$salt" \
     PA_KIND_TREE="$PA_KIND_TREE" \
-      yarn run ts-mocha --type-check -p ./tsconfig.json -t 0 --grep @localnet --invert "$spec"
+      yarn run ts-mocha --type-check --exit -p ./tsconfig.json -t 0 --grep @localnet --invert "$spec"
   done
 
   echo ""
@@ -1000,15 +1126,11 @@ cd "$PROJECT_DIR"
 load_program_ids "${CLUSTER:-localnet}"
 
 case "$COMMAND" in
-  build-dev)
+  anchor-build)
     require_cmd anchor
-    if [[ "$NO_IDL" == "true" ]]; then
-      build_programs_dev noidl
-    else
-      build_programs_dev
-    fi
+    build_programs_dev noidl
     ;;
-  build-release)
+  release-build)
     require_cmd anchor
     require_cmd node
     build_programs_release
@@ -1021,12 +1143,18 @@ case "$COMMAND" in
     require_cmd anchor
     cmd_idl_check
     ;;
+  fmt)
+    require_cmd cargo
+    cargo fmt --all -- --check
+    ensure_node_modules
+    yarn run lint
+    ;;
   clippy)
     require_cmd cargo
     require_cmd node
     cmd_clippy
     ;;
-  unit-test)
+  test)
     require_cmd cargo
     cargo test --workspace
     cargo test -p protocol-adapter --features idl-build --test event_signature
@@ -1040,11 +1168,16 @@ case "$COMMAND" in
     fi
     cmd_verify_build
     ;;
+  upgrade-check)
+    # It upgrades on a local validator it starts.
+    CLUSTER=localnet
+    require_cmd solana-test-validator
+    require_cmd solana
+    require_cmd solana-keygen
+    resolve_cluster
+    cmd_upgrade_check
+    ;;
   harness-programs)
-    if [[ -n "$CLUSTER" ]]; then
-      echo "❌ harness-programs builds at the local addresses; it takes no --cluster." >&2
-      exit 1
-    fi
     cmd_harness_programs
     ;;
   harness-lint)
@@ -1065,6 +1198,15 @@ case "$COMMAND" in
       # The e2e environment's unit tests (its config), which prove nothing.
       cargo test --manifest-path "${HARNESS_DIR}/Cargo.toml" --features e2e --lib envs::e2e::
     fi
+    ;;
+  fixture-gen-lint)
+    require_cmd cargo
+    cargo fmt --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml" --all -- --check
+    cargo clippy --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml" --all-targets -- -D warnings
+    ;;
+  fixture-gen-test)
+    require_cmd cargo
+    cargo test --manifest-path "${FIXTURE_GEN_DIR}/Cargo.toml"
     ;;
   lock-check)
     require_cmd cargo
@@ -1099,6 +1241,7 @@ case "$COMMAND" in
     ensure_wallet
     ensure_lockfile_sync
     ensure_node_modules
+    use_test_mode_selector "$TEST_MODE"
     build_programs_dev
     workspace_program_args
     start_validator "${WORKSPACE_PROGRAM_ARGS[@]}"
@@ -1106,37 +1249,31 @@ case "$COMMAND" in
     echo "Validator running with programs deployed (pid ${VALIDATOR_PID}); log: ${VALIDATOR_LOG}"
     tail -f "$VALIDATOR_LOG"
     ;;
-  test)
-    # --prebuilt: run the cluster-safe subset against already-deployed
-    # programs on the given cluster (including a validator already running
-    # on localnet) — the validation path for verify-build artifacts, which
-    # the full flow would rebuild and clobber.
-    if [[ "$PREBUILT" != "true" && ( -z "$CLUSTER" || "$CLUSTER" == "localnet" ) ]]; then
+  anchor-test)
+    if [[ -z "$CLUSTER" ]]; then
       # Full deterministic local flow: build, then the spec files
       # (all, or the ones given) on one validator with the programs loaded at
       # genesis. Guard against Cargo.lock skew first.
       ensure_lockfile_sync
       PA_TEST_MODE="$TEST_MODE" exec "${SCRIPT_DIR}/anchor-test.sh" all "${SPEC_FILES[@]}"
     fi
-    # Everything below is the cluster-subset path, where the mock verifier
-    # is never deployed.
+    # With a cluster, the cluster-safe subset against the programs deployed
+    # there, as `deploy` treats localnet: the validator already running (such
+    # as the build `deploy --cluster localnet` shipped). It proves real
+    # fixtures for the deployment.
     if [[ "$TEST_MODE" == "mock" ]]; then
-      echo "❌ Mock mode (--mode mock or PA_TEST_MODE=mock) is localnet-only (the mock verifier never deploys to a real cluster)" >&2
+      echo "❌ Mock mode (--mode mock or PA_TEST_MODE=mock) runs only in the full local flow, without --cluster: a run against a deployment proves real fixtures for it" >&2
       exit 1
     fi
     require_cmd solana
     require_cmd solana-keygen
     resolve_cluster
-    cmd_test
+    cmd_anchor_test
     ;;
   deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|pause|unpause|status|balance|idl-publish)
     require_cmd solana
     require_cmd solana-keygen
     resolve_cluster
     "cmd_${COMMAND//-/_}"
-    ;;
-  *)
-    echo "❌ Unknown command: ${COMMAND}" >&2
-    usage
     ;;
 esac

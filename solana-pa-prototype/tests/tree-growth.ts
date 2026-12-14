@@ -17,11 +17,12 @@ import {
   assertFixtureUnsettled,
   buildSettleRemainingAccounts,
   cpiEventsOf,
+  transactionOf,
   useAdapterSuite,
 } from "./utils/adapterSuite";
 
 describe("protocol-adapter (Tree growth and multi-settlement)", () => {
-  const { settleFixtureViaTxData, settleUnsettledFixture } = useAdapterSuite();
+  const { uploadAndSettle, settleUnsettledFixture } = useAdapterSuite();
 
   let v2TxSig: string;
   // The root the v2 settlement produced: the tree it found with v2's leaf.
@@ -84,10 +85,16 @@ describe("protocol-adapter (Tree growth and multi-settlement)", () => {
     );
     assert.lengthOf(action.data.consumedLogicRefs, 1);
     assert.lengthOf(action.data.createdLogicRefs, 1);
+    const [settledAction] = transactionOf(fixture.tx_b64).actions;
+    assert.deepEqual(
+      Buffer.from(action.data.actionTreeRoot),
+      Buffer.from(settledAction.actionTreeRoot),
+      "ActionExecuted carries the action's tree root",
+    );
     assert.deepEqual(
       Buffer.from(executed.data.transactionId),
-      transactionIdOf([action.data.actionTreeRoot]),
-      "TransactionExecuted carries the keccak of the action tree roots",
+      transactionIdOf([settledAction.actionTreeRoot]),
+      "TransactionExecuted carries the keccak of the transaction's action tree roots",
     );
 
     const fwdEvents = events.filter((e) => e.name === "forwarderCallExecuted");
@@ -115,12 +122,12 @@ describe("protocol-adapter (Tree growth and multi-settlement)", () => {
   it("rejects a settlement that creates resources but passes no root marker", async () => {
     const fixture = await loadFixture("batch_groth16_v3.json");
     await assertFails(
-      settleFixtureViaTxData(
+      uploadAndSettle(
         Buffer.from(fixture.tx_b64, "base64"),
         buildSettleRemainingAccounts(deriveNullifierAccounts(fixture.consumed_nullifiers_b64)),
         { newRootMarker: null },
       ),
-      { program, error: "RootPdaMismatch" },
+      { program, error: "RootMarkerMissing" },
     );
   });
 
@@ -153,7 +160,7 @@ describe("protocol-adapter (Tree growth and multi-settlement)", () => {
       { pubkey: SYSVAR_CLOCK_PUBKEY, isWritable: false, isSigner: false },
     ];
 
-    await settleFixtureViaTxData(payload, remainingAccounts, {
+    await uploadAndSettle(payload, remainingAccounts, {
       createdCommitments: commitmentsOf(multiFixture),
     });
 
@@ -167,12 +174,12 @@ describe("protocol-adapter (Tree growth and multi-settlement)", () => {
     const fixture = await loadFixture("batch_groth16_consume_only.json");
     const { root } = await program.account.paStateAccount.fetch(paState);
     await assertFails(
-      settleFixtureViaTxData(
+      uploadAndSettle(
         Buffer.from(fixture.tx_b64, "base64"),
         buildSettleRemainingAccounts(deriveNullifierAccounts(fixture.consumed_nullifiers_b64)),
         { newRootMarker: deriveRootPda(Buffer.from(root)) },
       ),
-      { program, error: "RootPdaMismatch" },
+      { program, error: "RootMarkerUnexpected" },
     );
   });
 

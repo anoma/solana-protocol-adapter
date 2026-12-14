@@ -109,11 +109,11 @@ describe("protocol-adapter (TxData expiration enforcement) @localnet", () => {
 
     // Third-party (cleaner) calls txdata_close_expired — permissionless
     await program.methods
-      .txdataCloseExpired(uploadId, authority.publicKey)
+      .txdataCloseExpired(uploadId)
       .accountsStrict({
         txData,
         payer: cleaner.publicKey,
-        refund: authority.publicKey,
+        authority: authority.publicKey,
       })
       .signers([cleaner])
       .rpc();

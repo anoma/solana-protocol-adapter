@@ -1,22 +1,23 @@
 //! On-chain account definitions.
 //! Named "state" to avoid conflict with Anchor's internal "accounts" module.
 
-use crate::merkle::{EMPTY_TREE_ROOT_INITIAL, INITIAL_TREE_DEPTH, MAX_TREE_DEPTH};
+use crate::merkle::{
+    EMPTY_TREE_ROOT_INITIAL, INITIAL_TREE_DEPTH, MAX_TREE_DEPTH, PADDING_LEAF_BYTES,
+};
 use anchor_lang::prelude::*;
 use arm_core::Digest;
 
 /// The layout number of `PAStateAccount` this binary reads and writes.
 /// Bumped on every change to the account layout; unrelated to release names.
 #[constant]
-pub const SCHEMA_VERSION: u8 = 4;
+pub const SCHEMA_VERSION: u8 = 5;
 
 /// The root of the empty kind tree, under which every resource kind is
 /// derived via hash-to-curve: the kind tree every deployment starts on, as
 /// pa-evm's `EMPTY_KIND_TREE_ROOT`. A Merkle tree without entries has its
 /// padding leaf as its root, `sha256("EMPTY")`.
 #[constant]
-pub const EMPTY_KIND_TREE_ROOT: [u8; 32] =
-    hex_literal::hex!("cc1d2f838445db7aec431df9ee8a871f40e7aa5e064fc056633ef8c60fab7b06");
+pub const EMPTY_KIND_TREE_ROOT: [u8; 32] = PADDING_LEAF_BYTES;
 
 /// Protocol Adapter state — commitment tree frontier with variable depth (0-33).
 /// Nullifiers and historical roots are stored as separate PDA marker accounts.
@@ -31,8 +32,8 @@ pub struct PAStateAccount {
     /// creates it, and the development-only `dev_set_schema_version` —
     /// refuses an account whose version is not `SCHEMA_VERSION`. A layout
     /// change bumps the constant and may add, remove or reorder the other
-    /// fields: the release that makes it ships a migration that parses the
-    /// previous layout explicitly.
+    /// fields: the release that makes it ships a migration instruction that
+    /// parses the previous layout explicitly.
     pub schema_version: u8,
     pub bump: u8,
     /// The adapter's owner, as OpenZeppelin's `OwnableUpgradeable` stores
@@ -41,12 +42,6 @@ pub struct PAStateAccount {
     /// (`transfer_ownership`, `renounce_ownership`). The all-zero key once
     /// renounced, which no one can sign for.
     pub owner: Pubkey,
-    /// Verifier router program ID, set at initialization.
-    /// Mirrors pa-evm's immutable `RISC_ZERO_VERIFIER_ROUTER`.
-    pub verifier_router: Pubkey,
-    /// Expected proof selector (4 bytes), set at initialization.
-    /// Validated before sending proofs to the verifier router.
-    pub proof_selector: [u8; 4],
     /// The stored kind tree root: the empty kind tree's at initialization,
     /// replaced by `set_kind_tree_root`. The aggregation circuit binds
     /// each transaction to one kind tree, by the Merkle root of its entries;
@@ -157,18 +152,11 @@ impl PAStateAccount {
 
     /// A running adapter owned by `owner`, with an empty commitment tree on
     /// the empty kind tree: the state `initialize` writes.
-    pub fn running(
-        bump: u8,
-        owner: Pubkey,
-        verifier_router: Pubkey,
-        proof_selector: [u8; 4],
-    ) -> Self {
+    pub fn running(bump: u8, owner: Pubkey) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             bump,
             owner,
-            verifier_router,
-            proof_selector,
             kind_tree_root: EMPTY_KIND_TREE_ROOT,
             paused: false,
             root: EMPTY_TREE_ROOT_INITIAL.into(),
@@ -204,9 +192,8 @@ pub const PROGRAM_DATA: Pubkey = crate::upgrade::program_data_address(&crate::ID
 #[derive(InitSpace)]
 pub struct TxDataAccount {
     pub bump: u8,
+    /// The uploader, who paid the rent and receives it on close.
     pub authority: Pubkey,
-    /// Account to receive rent refund on close.
-    pub refund: Pubkey,
     pub written_len: u32,
     pub expires_slot: u64,
     /// Sized per upload by `space`; `INIT_SPACE` counts it empty.
@@ -250,7 +237,7 @@ pub const MIN_EXPIRY_SLOTS: u64 = 100;
 pub const MAX_EXPIRY_SLOTS: u64 = 216_000;
 /// Hard ceiling for `max_expiry_slots` configuration (~7 days at 400ms/slot).
 #[constant]
-pub const SEVEN_DAYS_SLOTS: u64 = 7 * 24 * 60 * 60 * 1000 / 400;
+pub const MAX_ALLOWED_EXPIRY: u64 = 7 * 24 * 60 * 60 * 1000 / 400;
 
 /// Anoma protocol deletion criterion value meaning "never delete."
 /// Payloads with this criterion are emitted as on-chain events for permanent indexing.

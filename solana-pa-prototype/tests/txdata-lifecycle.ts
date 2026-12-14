@@ -81,7 +81,6 @@ describe("TxData lifecycle", () => {
         .accountsPartial({
           txData,
           authority: authority.publicKey,
-          refund: authority.publicKey,
         })
         .signers([authority])
         .rpc();
@@ -118,7 +117,6 @@ describe("TxData lifecycle", () => {
           .accountsPartial({
             txData: attackerTxData,
             authority: attacker.publicKey,
-            refund: attacker.publicKey,
           })
           .signers([attacker])
           .rpc(),
@@ -143,7 +141,6 @@ describe("TxData lifecycle", () => {
           .accountsPartial({
             txData: authorityTxData, // <-- Attacker passes authority's actual TxData
             authority: attacker.publicKey,
-            refund: attacker.publicKey,
           })
           .signers([attacker])
           .rpc(),
@@ -210,11 +207,11 @@ describe("TxData lifecycle", () => {
 
       await assertFails(
         program.methods
-          .txdataCloseExpired(uploadId, authority.publicKey)
+          .txdataCloseExpired(uploadId)
           .accountsStrict({
             txData,
             payer: cleaner.publicKey,
-            refund: authority.publicKey,
+            authority: authority.publicKey,
           })
           .signers([cleaner])
           .rpc(),
@@ -284,46 +281,26 @@ describe("TxData lifecycle", () => {
       );
     });
 
-    it("rejects txdata_close with wrong refund address", async () => {
-      const authority = await funder.fresh(2);
-      const otherPubkey = Keypair.generate().publicKey;
-
-      const { uploadId, txData } = await initTxData(authority, 100);
-
-      await assertFails(
-        program.methods
-          .txdataClose(uploadId)
-          .accountsPartial({
-            txData,
-            authority: authority.publicKey,
-            refund: otherPubkey,
-          })
-          .signers([authority])
-          .rpc(),
-        { program, error: "ConstraintAddress" },
-      );
-    });
-
-    it("rejects txdata_close_expired with wrong refund address", async () => {
+    it("rejects txdata_close_expired that sends the rent to an account other than the uploader", async () => {
       const [authority, cleaner] = await Promise.all([funder.fresh(2), funder.fresh(1)]);
-      const wrongRefund = Keypair.generate().publicKey;
+      const otherRecipient = Keypair.generate().publicKey;
 
       const slot = await provider.connection.getSlot("confirmed");
       const { uploadId, txData } = await initTxData(authority, 100, new anchor.BN(slot + midSlots));
 
-      // Hits ConstraintAddress before TxDataNotExpired
+      // Hits ConstraintSeeds before TxDataNotExpired
       // because Anchor validates account constraints before running the handler body
       await assertFails(
         program.methods
-          .txdataCloseExpired(uploadId, authority.publicKey)
+          .txdataCloseExpired(uploadId)
           .accountsStrict({
             txData,
             payer: cleaner.publicKey,
-            refund: wrongRefund,
+            authority: otherRecipient,
           })
           .signers([cleaner])
           .rpc(),
-        { program, error: "ConstraintAddress" },
+        { program, error: "ConstraintSeeds" },
       );
     });
   });

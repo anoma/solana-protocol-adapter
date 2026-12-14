@@ -9,7 +9,7 @@ use sha2::{Digest as Sha2Digest, Sha256};
 use solana_sha256_hasher::hashv;
 
 /// Switching from sha2 crate to syscall must not break arm-risc0 merkle tree compatibility.
-/// The cross-check against ZEROS[1] also confirms the precomputed table uses the same hash impl.
+/// The cross-check against ZEROS[1] also confirms the compile-time table uses the same hash.
 #[test]
 fn test_sha256_syscall_matches_sha2_crate() {
     let left: [u8; 32] = PADDING_LEAF.into();
@@ -30,7 +30,7 @@ fn test_sha256_syscall_matches_sha2_crate() {
     assert_eq!(
         sha2_result,
         <[u8; 32]>::from(ZEROS[1]),
-        "ZEROS[1] must match the syscall/sha2 output, proving precomputed table uses the same hash"
+        "ZEROS[1] must match the syscall/sha2 output, proving the compile-time table uses the same hash"
     );
 }
 

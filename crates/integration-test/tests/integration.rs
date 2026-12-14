@@ -1,6 +1,7 @@
 //! pa-testkit's chain-agnostic suite against each environment, and the
 //! checks only the Solana adapter's harness makes. Every settlement also
-//! checks that the tree the harness keeps gives the root the adapter stores.
+//! checks the root it adds: the adapter's tree before it, with its
+//! commitments added.
 
 use anchor_lang::Discriminator;
 use anoma_pa_solana_client::generated::protocol_adapter::client::args;
@@ -10,6 +11,7 @@ use anoma_pa_testkit::environment::Refusal;
 use anoma_pa_testkit::fixtures::{ordered, trivial};
 use anoma_pa_testkit::witness::AppData;
 use anoma_pa_testkit::{execute_tx, prove_actions};
+use anoma_rm_risc0::Digest;
 use anyhow::Context;
 use solana_message::VersionedMessage;
 use solana_signer::Signer;
@@ -152,9 +154,120 @@ async fn a_settlement_that_fits_one_transaction_settles_in_it() -> anyhow::Resul
         .instruction_data(&env.protocol_adapter.program)
         .context("the settlement transaction has no adapter instruction")?;
     anyhow::ensure!(
-        data[..8] == *args::Settle::DISCRIMINATOR,
+        data[..8] == *args::Execute::DISCRIMINATOR,
         "a settlement that fits one transaction is not settled inline"
     );
+    Ok(())
+}
+
+/// An upload an earlier run created and never closed (the run was killed
+/// mid-settlement) holds its id until it is closed; the payer's next run
+/// still settles from an upload.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upload_an_earlier_run_left_open_does_not_block_the_next_runs() -> anyhow::Result<()> {
+    let mut env = SolanaLocalEnv::setup_bare().await?;
+    let slot = env.protocol_adapter.rpc.get_slot().await?;
+    let left_open = env.protocol_adapter.instance().txdata_init_ix(
+        &env.protocol_adapter.payer_pubkey(),
+        0,
+        1,
+        slot + anoma_pa_solana_client::TXDATA_EXPIRY_SLOTS_DEFAULT,
+    );
+    env.send(&[left_open], &[])
+        .await
+        .context("failed to leave an earlier run's upload open")?;
+
+    let tx = prove_actions(&env, &[oversized_passthrough(95)?]).await?;
+    env.protocol_adapter.settled(tx).await?;
+    Ok(())
+}
+
+/// The commitments `tx` creates.
+fn created_commitments(
+    tx: &anoma_pa_testkit::transaction::Transaction,
+) -> anyhow::Result<Vec<Digest>> {
+    let settled =
+        anoma_pa_solana_client::generated::protocol_adapter::types::Transaction::try_from(
+            tx.as_arm(),
+        )?;
+    Ok(
+        anoma_pa_solana_client::settlement::settled_resources(&settled)
+            .created
+            .into_iter()
+            .map(Digest::from_bytes)
+            .collect(),
+    )
+}
+
+/// The harness settles on the tree the adapter holds, not on the one it last
+/// left: a settlement another submitter (on a live cluster, anyone) made in
+/// between does not stop the harness's next one, and the harness still gives
+/// a path to each commitment it created, before and after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_settlement_another_submitter_made_does_not_stop_the_harness() -> anyhow::Result<()> {
+    let mut env = SolanaLocalEnv::setup_bare().await?;
+    let first = prove_actions(&env, &trivial::build_many(1, 82)?).await?;
+    let before = created_commitments(&first)?;
+    env.protocol_adapter.settled(first).await?;
+
+    let other = prove_actions(&env, &trivial::build_many(1, 83)?).await?;
+    let slot = env.protocol_adapter.rpc.get_slot().await?;
+    let plan = env.protocol_adapter.prepare(other).await?.plan_settlement(
+        0,
+        slot + anoma_pa_solana_client::TXDATA_EXPIRY_SLOTS_DEFAULT,
+    )?;
+    anyhow::ensure!(
+        plan.upload.is_none(),
+        "the other submitter's settlement needs an upload: the test needs one that is inline"
+    );
+    let payer = env.protocol_adapter.payer()?.clone();
+    let blockhash = env.protocol_adapter.rpc.get_latest_blockhash().await?;
+    let settlement = solana_transaction::versioned::VersionedTransaction::try_new(
+        VersionedMessage::V1(plan.execute.message(&payer.pubkey(), blockhash)?),
+        &[&*payer],
+    )?;
+    env.protocol_adapter
+        .rpc
+        .send_and_confirm_transaction(&settlement)
+        .await
+        .context("the other submitter's settlement failed")?;
+
+    let next = prove_actions(&env, &trivial::build_many(1, 84)?).await?;
+    let after = created_commitments(&next)?;
+    env.protocol_adapter.settled(next).await?;
+
+    let instance = env.protocol_adapter.instance();
+    let latest = instance.latest_commitment_tree_root().await?;
+    for leaf in before {
+        let root = env
+            .protocol_adapter
+            .commitment_tree
+            .path_to(leaf)?
+            .root(&leaf);
+        println!("commitment {leaf} created before the other settlement: root {root}");
+        anyhow::ensure!(
+            root.as_bytes() != latest
+                && instance
+                    .is_commitment_tree_root_historical(&root.as_bytes().try_into()?)
+                    .await?,
+            "the path to {leaf}, created before the other settlement, leads to {root}, \
+             which is not one of the adapter's earlier roots"
+        );
+    }
+    for leaf in after {
+        let root = env
+            .protocol_adapter
+            .commitment_tree
+            .path_to(leaf)?
+            .root(&leaf);
+        println!("commitment {leaf} created after the other settlement: root {root}");
+        anyhow::ensure!(
+            root.as_bytes() == latest,
+            "the path to {leaf}, created after the other settlement, leads to {root}, not the \
+             adapter's latest root {}",
+            Digest::from_bytes(latest)
+        );
+    }
     Ok(())
 }
 
@@ -162,11 +275,15 @@ async fn a_settlement_that_fits_one_transaction_settles_in_it() -> anyhow::Resul
 async fn a_settlement_too_large_for_one_transaction_settles_from_an_upload() -> anyhow::Result<()> {
     let mut env = SolanaLocalEnv::setup_bare().await?;
     let tx = prove_actions(&env, &[oversized_passthrough(94)?]).await?;
-    let input = anoma_pa_solana_client::settlement_input::settlement_input(tx.clone().into_arm())?;
+    let input = anoma_pa_solana_client::settlement::encoded(
+        &anoma_pa_solana_client::generated::protocol_adapter::types::Transaction::try_from(
+            tx.as_arm(),
+        )?,
+    );
     anyhow::ensure!(
         input.len() > solana_message::v1::MAX_TRANSACTION_SIZE,
-        "the settlement input is {} bytes, which one transaction carries: the test needs a \
-         larger settlement",
+        "the adapter's transaction is {} bytes, which one transaction carries: the test needs \
+         a larger settlement",
         input.len()
     );
     let executed = env.protocol_adapter.settled(tx).await?;
@@ -175,7 +292,7 @@ async fn a_settlement_too_large_for_one_transaction_settles_from_an_upload() -> 
         .instruction_data(&env.protocol_adapter.program)
         .context("the settlement transaction has no adapter instruction")?;
     anyhow::ensure!(
-        data[..8] == *args::SettleFromTxdata::DISCRIMINATOR,
+        data[..8] == *args::ExecuteFromTxdata::DISCRIMINATOR,
         "a settlement too large for one transaction is not settled from an upload"
     );
     // The upload is closed after the settlement.
@@ -332,7 +449,6 @@ async fn refusal_of_two_consumed_naming_an_unknown_root(
     second: ordered::Logic,
 ) -> anyhow::Result<Option<Refusal>> {
     use anoma_pa_testkit::environment::{DeniedLogicRef, ProtocolAdapter as _};
-    use anoma_rm_risc0::Digest;
     use anoma_rm_risc0::constants::PADDING_LOGIC_VK;
 
     let mut env = SolanaLocalEnv::setup_bare().await?;

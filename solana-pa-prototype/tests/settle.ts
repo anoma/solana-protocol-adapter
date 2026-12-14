@@ -3,7 +3,7 @@
  * the re-initialization guard, and the rejections that fire before any
  * nullifier is consumed.
  */
-import { AccountMeta, PublicKey, SystemProgram, Keypair, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
+import { AccountMeta, Keypair, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
 import { assert } from "chai";
 import { type Fixture, loadFixture, createdCommitmentsOf as commitmentsOf, tamperedTxOf } from "./utils/fixtures";
 import { assertFails } from "./utils/helpers";
@@ -20,13 +20,14 @@ import {
   buildInitialize,
   assertFixtureUnsettled,
   buildSettleRemainingAccounts,
+  EMPTY_TRANSACTION,
   settleBuilder,
   settleFromTxDataBuilder,
   useAdapterSuite,
 } from "./utils/adapterSuite";
 
 describe("settlement", () => {
-  const { funder, uploadTxData, uploadAndSettle, settleFixtureViaTxData } = useAdapterSuite();
+  const { funder, uploadTxData, uploadAndSettle } = useAdapterSuite();
 
   describe("protocol-adapter (Groth16 batch aggregation E2E)", () => {
     const tx = Buffer.from(fixture.tx_b64, "base64");
@@ -44,45 +45,32 @@ describe("settlement", () => {
       rejectedNullifierAccounts = deriveNullifierAccounts(rejected.consumed_nullifiers_b64);
     });
 
-    async function settleViaTxData(
-      payload: Buffer,
-      options?: {
-        nullifierAccounts?: AccountMeta[];
-        newRootMarker?: PublicKey;
-        createdCommitments?: Buffer[];
-      },
-    ) {
-      return uploadAndSettle(
-        await funder.fresh(2),
-        payload,
-        buildSettleRemainingAccounts(options?.nullifierAccounts ?? remainingAccounts),
-        options,
-      );
-    }
-
-    it("rejects Delta::Witness (balance conservation bypass attempt)", async () => {
-      // A WELL-FORMED transaction carrying Delta::Witness — the fixture's
-      // aggregated transaction with its delta proof replaced by the actual
-      // delta witness (fixture-gen's witness_delta.json error variant). It
-      // deserializes cleanly, so the rejection must come from the PA's own
-      // witness check — a clean ExpectedDeltaProof, never a crash. A witness
-      // scalar is prover-side private data; deserializing it on-chain must
-      // never execute curve arithmetic (the k256 stack-overflow class).
+    it("rejects the delta witness in place of the proof (balance conservation bypass attempt)", async () => {
+      // The fixture's transaction with its delta proof replaced by the
+      // 32-byte delta witness it was signed with (fixture-gen's
+      // witness_delta.json error variant): no 65-byte signature, so pa-evm's
+      // ECDSA.recover refuses it, ECDSAInvalidSignatureLength, before any
+      // curve arithmetic. As in pa-evm, the delta proof is checked after the
+      // actions, so the settlement gets the variant's nullifier markers.
       const fx = await loadFixture("witness_delta.json");
       const txWitness = Buffer.from(fx.tx_b64, "base64");
 
-      await assertFails(settleViaTxData(txWitness, { newRootMarker: DUMMY_ROOT_MARKER }), {
-        program,
-        error: "ExpectedDeltaProof",
-      });
+      await assertFails(
+        uploadAndSettle(txWitness, buildSettleRemainingAccounts(deriveNullifierAccounts(fx.consumed_nullifiers_b64)), {
+          newRootMarker: DUMMY_ROOT_MARKER,
+        }),
+        {
+          program,
+          error: "ECDSAInvalidSignatureLength",
+        },
+      );
     });
 
     it("rejects a tampered tx (proof binding)", async () => {
       // The adapter calls the verifier router, which calls the verifier the
       // fixture's selector routes to: that verifier rejects the proof.
       await assertFails(
-        settleViaTxData(tamperedTxOf(rejected), {
-          nullifierAccounts: rejectedNullifierAccounts,
+        uploadAndSettle(tamperedTxOf(rejected), buildSettleRemainingAccounts(rejectedNullifierAccounts), {
           newRootMarker: DUMMY_ROOT_MARKER,
         }),
         VERIFIER.rejection,
@@ -92,10 +80,13 @@ describe("settlement", () => {
     it("rejects InvalidProof (garbage aggregation proof bytes)", async () => {
       const fx = await loadFixture("garbage_proof.json");
       await assertFails(
-        settleViaTxData(Buffer.from(fx.tx_b64, "base64"), {
-          nullifierAccounts: deriveNullifierAccounts(fx.consumed_nullifiers_b64),
-          newRootMarker: DUMMY_ROOT_MARKER,
-        }),
+        uploadAndSettle(
+          Buffer.from(fx.tx_b64, "base64"),
+          buildSettleRemainingAccounts(deriveNullifierAccounts(fx.consumed_nullifiers_b64)),
+          {
+            newRootMarker: DUMMY_ROOT_MARKER,
+          },
+        ),
         { program, error: "InvalidProof" },
       );
     });
@@ -103,10 +94,13 @@ describe("settlement", () => {
     it("rejects RiscZeroVerifierSelectorMismatch (a seal under another selector)", async () => {
       const fx = await loadFixture("wrong_selector.json");
       await assertFails(
-        settleViaTxData(Buffer.from(fx.tx_b64, "base64"), {
-          nullifierAccounts: deriveNullifierAccounts(fx.consumed_nullifiers_b64),
-          newRootMarker: DUMMY_ROOT_MARKER,
-        }),
+        uploadAndSettle(
+          Buffer.from(fx.tx_b64, "base64"),
+          buildSettleRemainingAccounts(deriveNullifierAccounts(fx.consumed_nullifiers_b64)),
+          {
+            newRootMarker: DUMMY_ROOT_MARKER,
+          },
+        ),
         { program, error: "RiscZeroVerifierSelectorMismatch" },
       );
     });
@@ -124,7 +118,9 @@ describe("settlement", () => {
       const nextIndexBefore = (await program.account.paStateAccount.fetch(paState)).nextIndex.toNumber();
       const expectedRoot = await predictRootAfterAppend(program, paState, commitmentsOf(fixture));
 
-      await settleViaTxData(tx, { createdCommitments: commitmentsOf(fixture) });
+      await uploadAndSettle(tx, buildSettleRemainingAccounts(remainingAccounts), {
+        createdCommitments: commitmentsOf(fixture),
+      });
 
       // Verify nullifier PDAs exist
       for (const pda of nullifierPdas) {
@@ -153,8 +149,7 @@ describe("settlement", () => {
       const mismatchNullifierAccounts = deriveNullifierAccounts(mismatchFixture.consumed_nullifiers_b64);
 
       await assertFails(
-        settleViaTxData(mismatchTx, {
-          nullifierAccounts: mismatchNullifierAccounts,
+        uploadAndSettle(mismatchTx, buildSettleRemainingAccounts(mismatchNullifierAccounts), {
           newRootMarker: DUMMY_ROOT_MARKER,
         }),
         { program, error: "ForwarderCallOutputMismatch" },
@@ -164,11 +159,13 @@ describe("settlement", () => {
 
   describe("protocol-adapter (Re-initialization guard)", () => {
     it("rejects re-initialization of PAState", async () => {
-      // The suite initialized PAState before the file's tests.
-      // A second initialize call must fail because the account already exists.
+      // The suite initialized PAState before the file's tests. A second
+      // initialize fails as OpenZeppelin's `initializer` refuses one on
+      // pa-evm, whoever signs it.
       await assertFails(buildInitialize(provider.wallet.publicKey).rpc(), {
-        program: SystemProgram.programId,
-        code: 0,
+        program,
+        error: "InvalidInitialization",
+        account: "pa_state",
       });
     });
   });
@@ -180,11 +177,11 @@ describe("settlement", () => {
       const fakeRouter = Keypair.generate().publicKey;
 
       await assertFails(
-        settleBuilder(payer.publicKey, Buffer.from([0, 1, 2, 3]), [], false)
+        settleBuilder(payer.publicKey, EMPTY_TRANSACTION, [], false)
           .accountsPartial({ verifierRouterProgram: fakeRouter })
           .signers([payer])
           .rpc(),
-        { program, error: "VerifierRouterFailed" },
+        { program, error: "InvalidVerifierRouter" },
       );
     });
 
@@ -211,11 +208,11 @@ describe("settlement", () => {
       );
     });
 
-    it("rejects unregistered forwarder program in remaining_accounts", async () => {
+    it("rejects a forwarder account that is not the program the external call names", async () => {
       // Pass correct nullifier PDAs but replace the forwarder program ID with
-      // a random pubkey. The program searches external_accounts (everything
-      // after the nullifier slots) for the forwarder and fails with
-      // UnregisteredForwarder when it can't find it.
+      // a random pubkey. The first account of the external call's segment
+      // (after the nullifier slots) must be the program the call names, so
+      // settlement fails with ForwarderProgramMismatch.
       const authority = await funder.fresh(2);
 
       const mismatchFixture = await loadFixture("batch_groth16_mismatch.json");
@@ -238,7 +235,7 @@ describe("settlement", () => {
         settleFromTxDataBuilder(authority.publicKey, uploadId, txData, DUMMY_ROOT_MARKER, remainingAccounts)
           .signers([authority])
           .rpc(),
-        { program, error: "UnregisteredForwarder" },
+        { program, error: "ForwarderProgramMismatch" },
       );
     });
   });
@@ -250,7 +247,7 @@ describe("settlement", () => {
       const nullifierAccounts = deriveNullifierAccounts(fx.consumed_nullifiers_b64);
       const remainingAccounts = buildSettleRemainingAccounts(nullifierAccounts);
 
-      await assertFails(settleFixtureViaTxData(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER }), {
+      await assertFails(uploadAndSettle(payload, remainingAccounts, { newRootMarker: DUMMY_ROOT_MARKER }), {
         program,
         error: expectedError,
       });
@@ -260,8 +257,8 @@ describe("settlement", () => {
       await expectSettleError("wrong_root.json", "NonExistingRoot");
     });
 
-    it("rejects AggregationRequired (no aggregation proof)", async () => {
-      await expectSettleError("no_aggregation.json", "AggregationRequired");
+    it("rejects RiscZeroProofTooShort (an aggregation proof shorter than a selector)", async () => {
+      await expectSettleError("short_proof.json", "RiscZeroProofTooShort");
     });
   });
 });

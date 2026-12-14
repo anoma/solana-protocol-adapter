@@ -58,6 +58,17 @@ sync_lockfiles() {
   done
 }
 
+# These commands handled here take no arguments; ops.sh checks the arguments
+# of its own.
+case "${1:-}" in
+  shell|clippy|lock-sync|ops-flags-test|lockfiles-test|update-deps|clean|coverage)
+    if [[ $# -gt 1 ]]; then
+      echo "❌ $1 takes no arguments (got: ${*:2})" >&2
+      exit 1
+    fi
+    ;;
+esac
+
 case "${1:-}" in
   shell)
     if [[ -n "${IN_NIX_SHELL:-}" ]]; then
@@ -67,48 +78,6 @@ case "${1:-}" in
 
     cd "$REPO_DIR"
     exec nix --extra-experimental-features 'nix-command flakes' develop
-    ;;
-
-  test)
-    run_in_project "./scripts/ops.sh unit-test"
-    ;;
-
-  anchor-build)
-    # Development compile check: dev-teardown enabled, no IDL generation.
-    # The production build is `release-build` below.
-    run_in_project "./scripts/ops.sh build-dev --no-idl"
-    ;;
-
-  release-build)
-    # Production build: no dev features; verifies each production IDL is the
-    # development IDL minus the declared dev-only instructions.
-    run_in_project "./scripts/ops.sh build-release"
-    ;;
-
-  anchor-test)
-    # ops.sh owns the dispatch: no --cluster (or --cluster localnet) runs the
-    # full deterministic local flow; devnet/mainnet runs the cluster-safe
-    # subset against the programs already deployed there.
-    shift
-    run_in_project "./scripts/ops.sh $(printf '%q ' test "$@")"
-    ;;
-
-  deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|pause|unpause|status|balance|idl-publish|verify-build|harness-programs|refresh-devnet-programs|idl-write|idl-check)
-    # Cluster operations — see ./scripts/ops.sh for flags and semantics.
-    run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
-    ;;
-
-  validator)
-    # ops.sh validator uses start_validator (validator-deploy.sh), which loads
-    # the devnet programs and preloads the marker fixtures — a bare validator
-    # cannot settle anything.
-    run_in_project "./scripts/ops.sh validator"
-    ;;
-
-  validator-deploy)
-    # Like validator, but also builds and deploys all programs first and
-    # keeps the validator running for external clients (test harnesses).
-    run_in_project "./scripts/ops.sh validator-deploy"
     ;;
 
   gen-fixtures)
@@ -126,36 +95,26 @@ case "${1:-}" in
     sync_lockfiles
     ;;
 
-  lock-check)
-    run_in_project "./scripts/ops.sh lock-check"
+  ops-flags-test)
+    # ops.sh refuses every flag a command does not take (no build, no network).
+    run_in_project "./scripts/ops-flags-test.sh"
     ;;
 
-  fixture-test)
-    # The fixture-gen test module documents requiring RISC0_DEV_MODE=1: its
-    # transaction-building tests execute guests without proving. Without it
-    # they run real succinct proving in parallel and OOM the machine.
-    run_in_project "RISC0_DEV_MODE=1 RISC0_SKIP_BUILD=1 cargo test --manifest-path tools/fixture-gen/Cargo.toml"
-    ;;
-
-  harness-lint|harness-test)
-    # The integration-test harness's checks — see ./scripts/ops.sh.
-    run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
+  lockfiles-test)
+    # The tooling refuses a stale yarn.lock or Cargo.lock and leaves it as is.
+    run_in_project "./scripts/lockfiles-test.sh"
     ;;
 
   update-deps)
-    run_in_project "rm -f yarn.lock package-lock.json && yarn install"
+    run_in_project "rm -f yarn.lock && yarn install"
     ;;
 
   clean)
     run_in_project "rm -rf .validator-ledger .validator.log test-ledger"
     ;;
 
-  fmt)
-    run_in_project "cargo fmt --all -- --check && cargo fmt --manifest-path tools/fixture-gen/Cargo.toml --all -- --check && yarn run lint"
-    ;;
-
   clippy)
-    run_in_project "./scripts/ops.sh clippy && cargo clippy --manifest-path tools/fixture-gen/Cargo.toml --all-targets -- -D warnings && ./scripts/ops.sh harness-lint"
+    run_in_project "./scripts/ops.sh clippy && ./scripts/ops.sh fixture-gen-lint && ./scripts/ops.sh harness-lint"
     ;;
 
   coverage)
@@ -226,8 +185,6 @@ if src_tot > 0:
     print("{:<55} {:>5} {:>5} {:>6.1f}%".format("TOTAL (source)", src_cov, src_tot, src_cov/src_tot*100))
 
 print()
-print("Note: #[cfg(not(test))] code (cpi.rs, instruction handlers)")
-print("is excluded from the test binary and invisible to kcov.")
 print("Full HTML report: file://$KCOV_DIR/kcov-merged/index.html")
 PYEOF
     ;;
@@ -240,73 +197,29 @@ PYEOF
   "")
     echo "Usage: $0 <command>"
     echo ""
-    echo "Commands:"
+    echo "Commands handled here:"
     echo "  shell        Enter the Nix development shell"
-    echo "  test         Run Rust tests"
-    echo "  fmt          Check formatting: Rust (the programs, fixture-gen) and TypeScript (prettier)"
-    echo "  clippy       Run clippy lints, and harness-lint"
-    echo "  anchor-build Build Anchor programs (development build, dev-teardown enabled)"
-    echo "  release-build Build the production binaries (no dev features; verifies each"
-    echo "               IDL is the development IDL minus the declared dev-only instructions)"
-    echo "  anchor-test [--cluster <c>] [--mode <real|mock>] [--prebuilt] [spec file...]"
-    echo "               Local: full deterministic integration flow (default),"
-    echo "               every spec file on one validator; spec files"
-    echo "               (e.g. tests/settle.ts) restrict the run."
-    echo "               devnet/mainnet, or --prebuilt: cluster-safe subset against"
-    echo "               the programs already deployed there"
+    echo "  clippy       ops.sh's clippy, fixture-gen-lint and harness-lint"
     echo "  gen-fixtures <shape> [options] OUT"
     echo "               Generate one fixture (gen-fixtures --help lists the shapes)"
-    echo "  regen-fixtures <real|mock> [--out DIR] [--salt SALT] [--kind-tree PATH]"
-    echo "               Regenerate the complete fixture set for one proof mode"
-    echo "               (sequential; real mode is hours of CPU proving)"
-    echo "  fixture-test Run fixture-gen tests"
-    echo "  harness-programs [--check]"
-    echo "               Write the integration-test harness's program binaries (the"
-    echo "               deterministic builds); --check fails when they are not"
-    echo "  idl-write    Write the PA's production IDL to idl/protocol_adapter.json and"
-    echo "               the test forwarder's to the harness's idls/test_forwarder.json"
-    echo "  idl-check    Fail when a committed IDL is not a fresh production build's"
-    echo "  harness-lint The integration-test harness's format check and clippy"
-    echo "  harness-test [--e2e]"
-    echo "               The integration-test harness's tests; with --e2e, its e2e cases"
-    echo "               with real proofs, on surfpool (E2E_RUNTIME=devnet: on a fork of"
-    echo "               devnet, DEVNET_RPC_URL), proven by the queue (QUEUE_BASE_URL,"
-    echo "               QUEUE_AUTH_TOKEN) or locally (E2E_PROVER=local). The suite refuses"
-    echo "               E2E_RUNTIME=cluster, which runs only a consumer's explicit"
-    echo "               settlement e2e tests (the forwarder's wrap/transfer/unwrap)"
-    echo "  validator    Start a local Solana validator (devnet programs only)"
-    echo "  validator-deploy Build, start a validator with every program loaded"
-    echo "               at genesis, and keep it running"
-    echo "  refresh-devnet-programs --url <rpc>"
-    echo "               Replace the committed copy of the devnet programs"
-    echo "               (devnet-programs/) with devnet's current state"
+    echo "  regen-fixtures <real|mock> [--out DIR] [--salt SALT] [--kind-tree PATH] [--only FILE]"
+    echo "               Regenerate the complete fixture set for one proof mode, or one"
+    echo "               fixture of it (sequential)"
+    echo "  ops-flags-test Check that ops.sh takes exactly each command's flags"
+    echo "  lockfiles-test Check that the tooling never rewrites yarn.lock or Cargo.lock"
     echo "  update-deps  Regenerate yarn.lock"
     echo "  coverage     Run unit tests with kcov and report line coverage"
     echo "  clean        Remove local validator/test artifacts"
-    echo "  lock-check   Verify each Cargo.lock is its manifests' resolution and they agree on shared deps"
     echo "  lock-sync    Re-lock every Cargo.lock to its manifests' pins"
     echo "  run <cmd>    Run an arbitrary command in the Nix dev shell"
     echo ""
-    echo "Cluster operations (take --cluster <localnet|devnet|mainnet>, optional for"
-    echo "verify-build; program addresses come from env/<cluster>.env; see"
-    echo "./scripts/ops.sh for all flags, wallet defaults, and required env):"
-    echo "  deploy [${DEPLOY_TARGETS}|all]    First-time deploy (production build; --dev-teardown opts in)"
-    echo "  upgrade [${DEPLOY_TARGETS}|all]   Rebuild + deploy over existing programs"
-    echo "  init                   Initialize PA state (idempotent; needs PA_OWNER,"
-    echo "                         PA_VERIFIER_ROUTER and PA_PROOF_SELECTOR)"
-    echo "  set-kind-tree-root     Replace the PA's kind tree root (PA_KIND_TREE_ROOT)"
-    echo "  deny-logic-refs        Add logic refs to the consumed or created denylist (PA_DENIED_LOGIC_REFS)"
-    echo "  idl-publish            Publish the production IDL on chain"
-    echo "  verify-build           Deterministic solana-verify build of the PA; with"
-    echo "                         --cluster, compares against the deployed program"
-    echo "  pause / unpause        Pause or resume settlement (owner-only)"
-    echo "  status                 Show deployment status + wallet balance"
-    echo "  balance                Show wallet address and balance"
-    exit 1
+    echo "Every other command is ops.sh's, run in the Nix dev shell:"
+    echo ""
+    exec "${SCRIPT_DIR}/ops.sh"
     ;;
 
   *)
-    echo "Unknown command: $1"
-    exit 1
+    # Every other command is ops.sh's, which takes and checks its arguments.
+    run_in_project "./scripts/ops.sh $(printf '%q ' "$@")"
     ;;
 esac

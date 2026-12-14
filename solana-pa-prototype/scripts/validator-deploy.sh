@@ -34,18 +34,28 @@ ANCHOR_WALLET_PATH="${ANCHOR_WALLET:-$HOME/.config/solana/id.json}"
 # programs' canonical IDL accounts. The copies are committed in
 # DEVNET_CLONE_DIR, so tests never touch the network; refresh_devnet_programs
 # replaces them.
-VERIFIER_ROUTER="BetEAE4npinksQBxvqUN1KkCVjYFJywWao45MSWtp5yg"
-GROTH16_VERIFIER="2Yfa83Lzbn71ie3J1KQRiNQz1qHnvVm8gkBCpXZQ7ajD"
+# The router is the one the adapter compiles in (RISC_ZERO_VERIFIER_ROUTER,
+# env/localnet.env); its entry for RISC_ZERO_VERIFIER_SELECTOR names the
+# risc0 3.1.0 verifier. The risc0 3.0.0 verifier and its entry stay for the
+# previous adapter build, which tests/upgrade/ settles a proof for before
+# upgrading it.
+VERIFIER_ROUTER="$(sed -n 's/^RISC_ZERO_VERIFIER_ROUTER=//p' "${PROJECT_DIR}/env/localnet.env")"
+if [[ -z "$VERIFIER_ROUTER" ]]; then
+  echo "❌ ${PROJECT_DIR}/env/localnet.env names no RISC_ZERO_VERIFIER_ROUTER." >&2
+  exit 1
+fi
+GROTH16_VERIFIER="5RrWAZFxm9biQ1PxD6azhevG2popHEC3gDJnZ4YoK1Ba"
+GROTH16_VERIFIER_V3_0="2Yfa83Lzbn71ie3J1KQRiNQz1qHnvVm8gkBCpXZQ7ajD"
 ROUTER_PDA="9ZJmYSYaYq38GfwQMsEw5gkzfr94Vbzw6Nv53yQuCv2S"
-VERIFIER_ENTRY_PDA="4ktbrXwBXZMoND5qb3J6abS1m8KqwUtCjjDBebJ4vqey"
+VERIFIER_ENTRY_PDA="EJEySCEHPgGS1AEz54e2b3SqSzcDJtMuZAbvnSiPJRoS"
+VERIFIER_ENTRY_PDA_V3_0="4ktbrXwBXZMoND5qb3J6abS1m8KqwUtCjjDBebJ4vqey"
 PROGRAM_METADATA="ProgM6JCCvbYkfKqJYHePx4xxSUSqJp7rh8Lyv7nk7S"
-DEVNET_CLONE_PROGRAMS=("$VERIFIER_ROUTER" "$GROTH16_VERIFIER" "$PROGRAM_METADATA")
-DEVNET_CLONE_ACCOUNTS=("$ROUTER_PDA" "$VERIFIER_ENTRY_PDA")
+DEVNET_CLONE_PROGRAMS=("$VERIFIER_ROUTER" "$GROTH16_VERIFIER" "$GROTH16_VERIFIER_V3_0" "$PROGRAM_METADATA")
+DEVNET_CLONE_ACCOUNTS=("$ROUTER_PDA" "$VERIFIER_ENTRY_PDA" "$VERIFIER_ENTRY_PDA_V3_0")
 DEVNET_CLONE_DIR="${PROJECT_DIR}/devnet-programs"
-# Selector registered for the groth16 verifier entry above
-GROTH16_SELECTOR="0x73c457ba"
 # Selector the synthetic genesis VerifierEntry registers the localnet
-# mock verifier under (risc0 fake-receipt convention)
+# mock verifier under (risc0 fake-receipt convention); a mock-proof build
+# compiles it in as RISC_ZERO_VERIFIER_SELECTOR (use_test_mode_selector).
 MOCK_SELECTOR="0xffffffff"
 
 VALIDATOR_PID=""
@@ -193,6 +203,10 @@ load_program_ids() {
   local files=("${PROJECT_DIR}/env/localnet.env")
   if [[ "$cluster" != "localnet" ]]; then
     file="${PROJECT_DIR}/env/${cluster}.env"
+    if [[ ! -f "$file" ]]; then
+      echo "❌ ${file} does not exist: no cluster '${cluster}' is configured." >&2
+      exit 1
+    fi
     for target in "${PROGRAM_TARGETS[@]}"; do
       var="$(program_id_var "${PROGRAM_BY_TARGET[$target]}")"
       if ! grep -q "^${var}=" "$file"; then
@@ -214,6 +228,16 @@ load_program_ids() {
       exit 1
     fi
   done
+}
+
+# Compile in the selector of the verifier test mode $1 (real|mock) proves
+# for: real keeps env/localnet.env's RISC_ZERO_VERIFIER_SELECTOR, verified by
+# the devnet-cloned verifier; mock takes MOCK_SELECTOR, which the localnet
+# router routes to the mock verifier. Requires load_program_ids localnet.
+use_test_mode_selector() {
+  if [[ "$1" == "mock" ]]; then
+    export RISC_ZERO_VERIFIER_SELECTOR="$MOCK_SELECTOR"
+  fi
 }
 
 # The address of <name>. Requires load_program_ids.
@@ -300,8 +324,16 @@ fixture_matches_program_id() {
 # outside tests/utils/ (the support modules), tests/fresh/ and
 # tests/terminal/, sorted. A cluster run runs these.
 history_spec_files() {
-  find tests -name '*.ts' -not -path 'tests/utils/*' -not -path 'tests/fresh/*' -not -path 'tests/terminal/*' |
+  find tests -name '*.ts' -not -path 'tests/utils/*' -not -path 'tests/fresh/*' -not -path 'tests/terminal/*' \
+    -not -path 'tests/upgrade/*' |
     LC_ALL=C sort
+}
+
+# The upgrade-path spec files, sorted: tests/upgrade/<program>.ts starts on
+# that program's previous build (tests/fixtures/previous/<program>.so),
+# upgrades it in place and runs it, each on its own validator.
+upgrade_spec_files() {
+  find tests/upgrade -name '*.ts' | LC_ALL=C sort
 }
 
 # Every spec file in the order the local suite runs them against one
@@ -356,12 +388,14 @@ require_commands() {
   require_cmd curl
 }
 
-# yarn install, regenerating the lockfile if it is out of sync.
+# Install exactly the committed yarn.lock. The commands that sign against a
+# cluster run here, so a lockfile change is only ever deliberate: update-deps.
 ensure_node_modules() {
   if ! yarn install --frozen-lockfile; then
-    echo "    Lockfile out of sync, regenerating..."
-    rm -f yarn.lock package-lock.json
-    yarn install
+    echo "❌ yarn install --frozen-lockfile failed; yarn's error is above." >&2
+    echo "   yarn.lock is unchanged. If package.json changed, regenerate the" >&2
+    echo "   lockfile deliberately with ./scripts/dev.sh update-deps and commit it." >&2
+    return 1
   fi
 }
 
@@ -502,16 +536,17 @@ build_dev_idls() {
   done
 }
 
-# The production IDLs and TypeScript types alone, without the SBF compile:
-# what the operator scripts compile against. target/deploy keeps the artifact
-# already there, such as the deterministic build a --prebuilt upgrade ships.
+# The cluster programs' production IDLs and TypeScript types alone, without
+# the SBF compile: what the operator scripts compile against. Leaves
+# target/deploy untouched.
 build_release_idls() {
-  local name
+  local target name
   load_workspace_programs
   require_cmd anchor
   echo "    Generating the production IDLs and types..."
   mkdir -p target/idl target/types
-  for name in "${PROGRAM_NAMES[@]}"; do
+  for target in "${PROGRAM_TARGETS[@]}"; do
+    name="${PROGRAM_BY_TARGET[$target]}"
     anchor idl build -p "$name" -o "target/idl/${name}.json" -t "target/types/${name}.ts"
   done
 }
@@ -534,9 +569,7 @@ build_programs_release() {
       echo "❌ release build: anchor build did not produce an IDL at ${idl_path}" >&2
       exit 1
     fi
-    if [[ "${PROGRAM_DEV_FEATURES[$name]}" != "-" ]]; then
-      assert_release_idl_lacks_dev_only "$name"
-    fi
+    assert_release_idl_lacks_dev_only "$name"
   done
 }
 
@@ -546,10 +579,12 @@ build_programs_release() {
 # dev-only instruction reaches the production build, and when the development
 # build gains or loses anything the declaration does not account for. The
 # development IDL comes from the IDL half of the development build (same
-# features), without the SBF compile.
+# features), without the SBF compile. A program without dev features has
+# nothing to check.
 assert_release_idl_lacks_dev_only() {
   local name="$1"
   local dev_idl
+  [[ "${PROGRAM_DEV_FEATURES[$name]}" != "-" ]] || return 0
   require_cmd anchor
   dev_idl="$(mktemp --suffix .json)"
   dev_cargo_args "$name"
@@ -588,22 +623,27 @@ assert_release_idl_lacks_dev_only() {
   rm -f "$dev_idl"
 }
 
+# The subdirectory of tests/fixtures/ (and of tests/fixtures/previous/) that
+# holds test mode $1's files: mock/ for mock, the directory itself for real,
+# as tests/utils/fixtures.ts's MODE_DIR.
+test_mode_dir() {
+  if [[ "$1" == "mock" ]]; then
+    echo "mock/"
+  fi
+}
+
 # Validate the required fixture for the given test mode ($1, real|mock):
 # it must exist, contain the current BTF program ID, and carry the selector
-# its mode demands — a mock fixture in the real dir (or vice versa) would
-# silently run the suite against the wrong verifier.
+# its mode compiles in (use_test_mode_selector) — a mock fixture in the real
+# dir (or vice versa) would silently run the suite against the wrong verifier.
 check_required_fixture() {
   local mode="$1"
-  local subdir="" expected_selector="$GROTH16_SELECTOR"
-  if [[ "$mode" == "mock" ]]; then
-    subdir="mock/"
-    expected_selector="$MOCK_SELECTOR"
-  fi
-  local required_fixture="tests/fixtures/${subdir}batch_groth16.json"
+  local required_fixture
+  required_fixture="tests/fixtures/$(test_mode_dir "$mode")batch_groth16.json"
   if [[ ! -f "$required_fixture" ]] ||
-    ! fixture_matches_program_id "$required_fixture" "$(get_program_id block_time_forwarder)" "$expected_selector"; then
+    ! fixture_matches_program_id "$required_fixture" "$(get_program_id block_time_forwarder)" "$RISC_ZERO_VERIFIER_SELECTOR"; then
     echo "Required fixture is missing, stale, or carries the wrong selector"
-    echo "for ${mode} mode (expected ${expected_selector}): ${required_fixture}"
+    echo "for ${mode} mode (expected ${RISC_ZERO_VERIFIER_SELECTOR}): ${required_fixture}"
     echo "Regenerate with: ./scripts/dev.sh regen-fixtures ${mode}"
     exit 1
   fi
@@ -634,11 +674,22 @@ refresh_devnet_programs() {
 # every workspace program at genesis from target/deploy at its address,
 # upgradeable, with the provider wallet as upgrade authority (what
 # `anchor deploy` would set). Requires load_program_ids.
+# $1, if given, names a program to load at its previous build instead, from
+# tests/fixtures/previous/<name>.so (previous/mock/<name>.so in mock mode,
+# the build with the mock verifier's selector compiled in): a cluster that
+# has not been upgraded yet.
 workspace_program_args() {
-  local name so
+  local previous="${1:-}" name so
   WORKSPACE_PROGRAM_ARGS=()
+  if [[ -n "$previous" && " ${PROGRAM_NAMES[*]} " != *" ${previous} "* ]]; then
+    echo "❌ ${previous} is not a workspace program (PROGRAM_TABLE)." >&2
+    exit 1
+  fi
   for name in "${PROGRAM_NAMES[@]}"; do
     so="target/deploy/${name}.so"
+    if [[ "$name" == "$previous" ]]; then
+      so="tests/fixtures/previous/$(test_mode_dir "$PA_TEST_MODE")${name}.so"
+    fi
     if [[ ! -f "$so" ]]; then
       echo "❌ ${so} is missing; build the programs first ('./scripts/anchor-test.sh build', or the default phase)." >&2
       exit 1
@@ -652,6 +703,7 @@ workspace_program_args() {
 # validator starts (deterministically: a current entry is rewritten as is).
 # Requires load_program_ids.
 regen_mock_verifier_entries() {
+  ensure_node_modules
   npx ts-node -P tsconfig.json scripts/regen-mock-verifier-entry.ts "$(get_program_id mock_verifier)"
 }
 
@@ -678,14 +730,16 @@ start_validator() {
     clone_args+=(--account "$addr" "$file")
   done
 
-  # A process left on the RPC port (e.g. by an interrupted run) would make
-  # the new validator fail to bind. lsof exits 1 when nothing listens.
-  local existing_pids
-  if existing_pids="$(lsof -ti :8899)"; then
-    echo "Killing existing process on port 8899 (pid(s) ${existing_pids//$'\n'/ })"
-    # shellcheck disable=SC2086
-    kill -9 $existing_pids
-    sleep 1
+  # A process on the RPC port would make the new validator fail to bind. It
+  # is not this run's to stop: a validator another run is using, or one an
+  # interrupted run left, which its owner stops. lsof exits 1 when nothing
+  # listens.
+  local holders
+  if holders="$(lsof -ti :8899)"; then
+    echo "❌ Port 8899 is in use:" >&2
+    ps -o pid=,args= -p "${holders//$'\n'/,}" >&2
+    echo "   Stop that process (kill <pid>), then run this again." >&2
+    return 1
   fi
 
   mkdir -p "$VALIDATOR_LEDGER"

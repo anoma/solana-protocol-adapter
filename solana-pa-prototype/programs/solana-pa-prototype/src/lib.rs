@@ -10,6 +10,28 @@ declare_id!(Pubkey::from_str_const(env!("PROTOCOL_ADAPTER_PROGRAM_ID")));
 // real-mode suite exercises it against the deployed router.
 declare_program!(verifier_router);
 
+/// The RISC Zero verifier router this build verifies through: pa-evm's
+/// immutable `RISC_ZERO_VERIFIER_ROUTER`, which each implementation takes at
+/// construction, so an upgrade can change it. From env/<cluster>.env, as the
+/// program's own address.
+pub const RISC_ZERO_VERIFIER_ROUTER: Pubkey =
+    Pubkey::from_str_const(env!("RISC_ZERO_VERIFIER_ROUTER"));
+
+/// The selector of the RISC Zero verifier this build accepts proofs for:
+/// pa-evm's immutable `RISC_ZERO_VERIFIER_SELECTOR`. From env/<cluster>.env.
+pub const RISC_ZERO_VERIFIER_SELECTOR: [u8; 4] =
+    groth16::selector_from_hex(env!("RISC_ZERO_VERIFIER_SELECTOR"));
+
+// pa-evm's constructor refuses a zero router or selector; a build does here.
+const _: () = assert!(
+    !groth16::is_zero(RISC_ZERO_VERIFIER_ROUTER.as_array()),
+    "ZeroRiscZeroVerifierRouterNotAllowed: RISC_ZERO_VERIFIER_ROUTER is the zero key"
+);
+const _: () = assert!(
+    !groth16::is_zero(&RISC_ZERO_VERIFIER_SELECTOR),
+    "ZeroRiscZeroVerifierSelectorNotAllowed: RISC_ZERO_VERIFIER_SELECTOR is zero"
+);
+
 #[cfg(all(
     feature = "custom-heap",
     target_os = "solana",
@@ -98,17 +120,21 @@ pub mod settle;
 pub mod state;
 #[cfg(test)]
 mod tests;
+pub mod transaction;
 pub mod types;
 mod u256;
 pub mod upgrade;
 
 use arm_core::aggregation_instance::AggregationResourceInstance;
-use arm_core::transaction::{Delta, Transaction};
 pub use error::PAError;
-use events::event_discriminator;
+use events::{
+    emit_app_data_events, CommitmentTreeRootAdded, Initialized, KindTreeRootUpdated,
+    LogicRefDenied, OwnershipTransferred, Paused, TransactionExecuted, Unpaused, Upgraded,
+};
 use groth16::{check_selector, prepare_proof_for_verification};
 use merkle::{required_depth_for_leaves, EMPTY_TREE_ROOT_INITIAL, MAX_TREE_DEPTH};
 use state::*;
+pub use transaction::Transaction;
 pub use u256::U256;
 
 #[program]
@@ -129,36 +155,28 @@ pub mod protocol_adapter {
     pub fn initialize<'info>(
         ctx: Context<'info, Initialize<'info>>,
         initial_owner: Pubkey,
-        verifier_router: Pubkey,
-        proof_selector: [u8; 4],
     ) -> Result<()> {
         require!(
             initial_owner != Pubkey::default(),
             PAError::OwnableInvalidOwner
         );
-        require!(
-            verifier_router != Pubkey::default(),
-            PAError::ZeroRiscZeroVerifierRouterNotAllowed
-        );
-        require!(
-            proof_selector != [0u8; 4],
-            PAError::ZeroRiscZeroVerifierSelectorNotAllowed
-        );
         // pa-evm's initializer's sanity check: the verifier is not paused already.
         require!(
-            !verifier_paused(
-                &ctx.accounts.verifier_entry,
-                &verifier_router,
-                proof_selector
-            )?,
+            !verifier_paused(&ctx.accounts.verifier_entry)?,
             PAError::RiscZeroVerifierPaused
         );
-        ctx.accounts.pa_state.set_inner(PAStateAccount::running(
-            ctx.bumps.pa_state,
-            initial_owner,
-            verifier_router,
-            proof_selector,
-        ));
+        let pa_state = ctx.accounts.pa_state.to_account_info();
+        marker::create_or_adopt_pda(
+            &crate::ID,
+            &[PA_STATE_SEED, &[ctx.bumps.pa_state]],
+            &ctx.accounts.payer.to_account_info(),
+            &pa_state,
+            &ctx.accounts.system_program.to_account_info(),
+            PAStateAccount::INITIAL_SPACE,
+            Rent::get()?.minimum_balance(PAStateAccount::INITIAL_SPACE),
+        )?;
+        PAStateAccount::running(ctx.bumps.pa_state, initial_owner)
+            .try_serialize(&mut &mut pa_state.try_borrow_mut_data()?[..])?;
         upgrade::hand_upgrade_authority_to_program(
             &crate::ID,
             ctx.bumps.upgrade_authority,
@@ -190,15 +208,13 @@ pub mod protocol_adapter {
         Ok(())
     }
 
-    /// Settle a transaction: verify proofs, update commitment tree, mark nullifiers.
-    pub fn settle<'info>(
-        ctx: Context<'info, Settle<'info>>,
-        transaction_data: Vec<u8>,
+    /// pa-evm's `execute(transaction)`: verify the transaction's proofs,
+    /// record its nullifiers and commitments, run its forwarder calls.
+    pub fn execute<'info>(
+        ctx: Context<'info, Execute<'info>>,
+        transaction: Transaction,
     ) -> Result<()> {
         require!(!ctx.accounts.pa_state.paused, PAError::EnforcedPause);
-
-        let tx: Transaction = bincode::deserialize(&transaction_data)
-            .map_err(|_| error!(PAError::InvalidTransactionData))?;
 
         let pa_state_info = ctx.accounts.pa_state.to_account_info();
         let payer = ctx.accounts.payer.to_account_info();
@@ -209,7 +225,7 @@ pub mod protocol_adapter {
 
         execute_settlement(
             &mut ctx.accounts.pa_state,
-            &tx,
+            &transaction,
             SettlementAccounts {
                 pa_state: pa_state_info,
                 payer,
@@ -242,7 +258,6 @@ pub mod protocol_adapter {
         let txdata = &mut ctx.accounts.tx_data;
         txdata.bump = ctx.bumps.tx_data;
         txdata.authority = ctx.accounts.authority.key();
-        txdata.refund = ctx.accounts.authority.key();
         txdata.written_len = 0;
         txdata.expires_slot = expires_slot;
         txdata.payload = vec![0u8; capacity as usize];
@@ -314,12 +329,8 @@ pub mod protocol_adapter {
         Ok(())
     }
 
-    /// Close an expired TxData account. Anyone can call; rent goes to `refund`.
-    pub fn txdata_close_expired(
-        ctx: Context<TxDataCloseExpired>,
-        upload_id: u64,
-        authority: Pubkey,
-    ) -> Result<()> {
+    /// Close an expired TxData account. Anyone can call; rent goes to its authority.
+    pub fn txdata_close_expired(ctx: Context<TxDataCloseExpired>, upload_id: u64) -> Result<()> {
         let clock = Clock::get()?;
         let txdata = &ctx.accounts.tx_data;
 
@@ -332,7 +343,7 @@ pub mod protocol_adapter {
             clock.slot
         );
         // `{}` on a Pubkey links base58 encoding into the program (about 11 KiB); the log syscall does not.
-        authority.log();
+        ctx.accounts.authority.key().log();
         Ok(())
     }
 
@@ -351,7 +362,7 @@ pub mod protocol_adapter {
             PAError::InvalidExpiryConfig
         );
         require!(
-            new_max_expiry_slots <= SEVEN_DAYS_SLOTS,
+            new_max_expiry_slots <= MAX_ALLOWED_EXPIRY,
             PAError::InvalidExpiryConfig
         );
 
@@ -373,8 +384,8 @@ pub mod protocol_adapter {
     }
 
     /// Execute settlement from a TxData account.
-    pub fn settle_from_txdata<'info>(
-        ctx: Context<'info, SettleFromTxData<'info>>,
+    pub fn execute_from_txdata<'info>(
+        ctx: Context<'info, ExecuteFromTxData<'info>>,
         upload_id: u64,
     ) -> Result<()> {
         require!(!ctx.accounts.pa_state.paused, PAError::EnforcedPause);
@@ -384,7 +395,7 @@ pub mod protocol_adapter {
         let clock = Clock::get()?;
         require!(clock.slot <= txdata.expires_slot, PAError::TxDataExpired);
 
-        let tx: Transaction = bincode::deserialize(&txdata.payload[..txdata.written_len as usize])
+        let tx = Transaction::try_from_slice(&txdata.payload[..txdata.written_len as usize])
             .map_err(|_| error!(PAError::InvalidTransactionData))?;
 
         let pa_state_info = ctx.accounts.pa_state.to_account_info();
@@ -419,7 +430,7 @@ pub mod protocol_adapter {
 
     /// Pause settlement. Mirrors pa-evm's `pause()`: owner-only, refused
     /// while already paused (`EnforcedPause`), announced with `Paused`.
-    /// While paused, `settle` and `settle_from_txdata` refuse every
+    /// While paused, `execute` and `execute_from_txdata` refuse every
     /// transaction; nothing else is gated.
     ///
     /// A permanent shutdown is a pause followed by `renounce_ownership`, as
@@ -452,12 +463,19 @@ pub mod protocol_adapter {
     /// Whether the router has paused the verifier this deployment routes to.
     /// Mirrors pa-evm's `riscZeroVerifierPaused()`: read by simulation.
     pub fn risc_zero_verifier_paused(ctx: Context<VerifierPauseStatus>) -> Result<bool> {
-        let state = &ctx.accounts.pa_state;
-        verifier_paused(
-            &ctx.accounts.verifier_entry,
-            &state.verifier_router,
-            state.proof_selector,
-        )
+        verifier_paused(&ctx.accounts.verifier_entry)
+    }
+
+    /// The verifier router this build verifies through. Mirrors pa-evm's
+    /// `RISC_ZERO_VERIFIER_ROUTER()`: read by simulation.
+    pub fn risc_zero_verifier_router(_ctx: Context<Version>) -> Result<Pubkey> {
+        Ok(RISC_ZERO_VERIFIER_ROUTER)
+    }
+
+    /// The selector of the verifier this build accepts proofs for. Mirrors
+    /// pa-evm's `RISC_ZERO_VERIFIER_SELECTOR()`: read by simulation.
+    pub fn risc_zero_verifier_selector(_ctx: Context<Version>) -> Result<[u8; 4]> {
+        Ok(RISC_ZERO_VERIFIER_SELECTOR)
     }
 
     /// Replace the stored kind tree root: from then on a transaction settles
@@ -725,14 +743,15 @@ struct SettlementAccounts<'a, 'info> {
     events: events::EventCpi<'info>,
 }
 
-/// Shared settlement logic for settle and settle_from_txdata, in pa-evm's
+/// Shared settlement logic for execute and execute_from_txdata, in pa-evm's
 /// `execute` order. For each action, pa-evm's `_processAction`: each
 /// resource, in the order of the action's `resource_instances`, is checked
 /// against the denylist for its kind; a consumed one's root is checked to be
 /// historical and its nullifier is recorded, a created one's commitment is
 /// added to the tree; then its forwarder calls run and its payload events are
-/// emitted; then the action's ActionExecuted. After the actions the delta
-/// proof is verified, then the aggregation proof's selector is checked and
+/// emitted; then the action's ActionExecuted; then its delta is checked to be
+/// on the curve, as pa-evm adds it to the transaction delta. After the
+/// actions the delta proof is verified, then the aggregation proof's selector is checked and
 /// the RISC Zero proof verified; if any commitment was added the tree's root
 /// is computed and recorded with CommitmentTreeRootAdded, and
 /// TransactionExecuted closes the settlement.
@@ -744,33 +763,13 @@ fn execute_settlement(
     let pa_state_key = accounts.pa_state.key;
     let events = &accounts.events;
 
-    // The instance is the only proof-backed source of settlement data;
-    // `require_aggregation` also rejects the ambiguous shape carrying both
-    // base actions and an aggregation.
-    let aggregation = tx
-        .aggregation
-        .as_ref()
-        .ok_or_else(|| error!(PAError::AggregationRequired))?;
-    let instance = arm_solana::journal::require_aggregation(tx).map_err(PAError::from)?;
-
-    // A witness delta is prover-side private data; settling it would both
-    // leak it on-chain and prove nothing. Reject before any other work.
-    let delta_proof = match &tx.delta_proof {
-        Delta::Proof(proof) => proof,
-        Delta::Witness(_) => return Err(error!(PAError::ExpectedDeltaProof)),
-    };
+    // The statement the aggregation proof proves: the settlement acts on
+    // nothing else.
+    let instance = &tx.instance()?;
 
     require!(
         !instance.actions.is_empty(),
         PAError::EmptyTransactionNotAllowed
-    );
-
-    // The aggregation guest verifies compliance proofs against whatever
-    // compliance VK the prover supplied; pinning it here is what ties the
-    // settlement to *the* compliance circuit.
-    require!(
-        instance.compliance_vk == arm_core::constants::COMPLIANCE_VK,
-        PAError::ComplianceVkMismatch
     );
     require!(
         state.is_kind_tree_root_accepted(&instance.kind_tree_root.into()),
@@ -783,7 +782,6 @@ fn execute_settlement(
         .get(..nullifier_count)
         .ok_or(ErrorCode::AccountNotEnoughKeys)?
         .iter();
-    #[cfg(not(test))]
     let mut forwarder_segments =
         external_calls::ForwarderSegments::new(accounts.remaining, nullifier_count)?;
 
@@ -836,21 +834,21 @@ fn execute_settlement(
                 }
             }
 
-            #[cfg(not(test))]
             forwarder_segments.execute(&resource.logic_ref(), resource.app_data(), events)?;
             emit_app_data_events(events, &resource.tag(), resource.app_data())
         })?;
 
         events.emit(&executed)?;
+        // pa-evm adds the action's delta to the transaction delta here.
+        transaction::require_delta_on_curve(action)?;
     }
 
     // pa-evm's `_verifyGlobalProofs`: the delta proof, then the aggregation
     // proof's selector, then the proof.
-    arm_solana::delta::verify_delta_proof_with_instance(delta_proof, instance)
-        .map_err(PAError::from)?;
+    let transaction_id = transaction::verify_delta_proof(&tx.delta_proof, instance)?;
 
-    check_selector(&aggregation.proof, state.proof_selector)?;
-    let prepared = prepare_proof_for_verification(aggregation)?;
+    check_selector(&tx.aggregation_proof, RISC_ZERO_VERIFIER_SELECTOR)?;
+    let prepared = prepare_proof_for_verification(&tx.aggregation_proof, instance)?;
 
     msg!("Verifying aggregated proof via verifier_router");
     let verifier = &accounts.verifier;
@@ -876,11 +874,14 @@ fn execute_settlement(
     // transactions stay valid as the tree advances; Solana cannot create an
     // undeclared account, so the marker is required then.
     if created_count == 0 {
-        require!(accounts.new_root_marker.is_none(), PAError::RootPdaMismatch);
+        require!(
+            accounts.new_root_marker.is_none(),
+            PAError::RootMarkerUnexpected
+        );
     } else {
         state.root = merkle::current_root(state).into();
         let new_root = state.root;
-        let new_root_marker = accounts.new_root_marker.ok_or(PAError::RootPdaMismatch)?;
+        let new_root_marker = accounts.new_root_marker.ok_or(PAError::RootMarkerMissing)?;
         root::create_root_marker(
             &crate::ID,
             pa_state_key,
@@ -893,25 +894,24 @@ fn execute_settlement(
         events.emit(&CommitmentTreeRootAdded { root: new_root })?;
     }
 
-    events.emit(&TransactionExecuted {
-        transaction_id: arm_solana::delta::compute_delta_msg_hash(
-            &arm_solana::delta::collect_roots(instance),
-        ),
-    })?;
+    events.emit(&TransactionExecuted { transaction_id })?;
     Ok(())
 }
 
 #[event_cpi]
 #[derive(Accounts)]
 pub struct Initialize<'info> {
+    /// CHECK: The state account, which the seeds pin and `initialize`
+    /// creates. As OpenZeppelin's `initializer`, an existing one refuses a
+    /// second initialize, whoever signs it: the check comes before the
+    /// signer's.
     #[account(
-        init,
-        payer = payer,
-        space = PAStateAccount::INITIAL_SPACE, // Variable-depth tree starts at depth 0
+        mut,
         seeds = [PA_STATE_SEED],
-        bump
+        bump,
+        constraint = pa_state.owner != &crate::ID @ PAError::InvalidInitialization
     )]
-    pub pa_state: Account<'info, PAStateAccount>,
+    pub pa_state: UncheckedAccount<'info>,
 
     #[account(mut)]
     pub payer: Signer<'info>,
@@ -938,8 +938,13 @@ pub struct Initialize<'info> {
     #[account(address = anchor_lang::solana_program::bpf_loader_upgradeable::ID)]
     pub bpf_loader_upgradeable: UncheckedAccount<'info>,
 
-    /// CHECK: The handler requires the router's verifier entry for the
-    /// initialized selector (`verifier_paused`).
+    /// CHECK: The router's verifier entry for the build's selector, which
+    /// the seeds pin; `verifier_paused` reads it.
+    #[account(
+        seeds = [b"verifier", RISC_ZERO_VERIFIER_SELECTOR.as_ref()],
+        bump,
+        seeds::program = RISC_ZERO_VERIFIER_ROUTER,
+    )]
     pub verifier_entry: UncheckedAccount<'info>,
 }
 
@@ -1035,22 +1040,19 @@ pub struct Version {}
 
 #[derive(Accounts)]
 pub struct VerifierPauseStatus<'info> {
+    /// CHECK: The router's verifier entry for the build's selector, which
+    /// the seeds pin; `verifier_paused` reads it.
     #[account(
-        seeds = [PA_STATE_SEED],
-        bump = pa_state.bump,
-        constraint = pa_state.schema_version == SCHEMA_VERSION
-            @ PAError::UnsupportedStateSchema,
+        seeds = [b"verifier", RISC_ZERO_VERIFIER_SELECTOR.as_ref()],
+        bump,
+        seeds::program = RISC_ZERO_VERIFIER_ROUTER,
     )]
-    pub pa_state: Account<'info, PAStateAccount>,
-
-    /// CHECK: The handler requires the router's verifier entry for the
-    /// deployment's selector (`verifier_paused`).
     pub verifier_entry: UncheckedAccount<'info>,
 }
 
 #[event_cpi]
 #[derive(Accounts)]
-pub struct Settle<'info> {
+pub struct Execute<'info> {
     #[account(
         mut,
         seeds = [PA_STATE_SEED],
@@ -1071,8 +1073,8 @@ pub struct Settle<'info> {
     #[account(mut)]
     pub new_root_marker: Option<UncheckedAccount<'info>>,
 
-    /// CHECK: Validated against verifier_router stored in PAStateAccount.
-    #[account(constraint = verifier_router_program.key() == pa_state.verifier_router @ PAError::VerifierRouterFailed)]
+    /// CHECK: The build's verifier router (`RISC_ZERO_VERIFIER_ROUTER`).
+    #[account(address = RISC_ZERO_VERIFIER_ROUTER @ PAError::InvalidVerifierRouter)]
     pub verifier_router_program: UncheckedAccount<'info>,
 
     /// CHECK: Router state PDA - validated by verifier_router during CPI.
@@ -1088,7 +1090,7 @@ pub struct Settle<'info> {
 #[event_cpi]
 #[derive(Accounts)]
 #[instruction(upload_id: u64)]
-pub struct SettleFromTxData<'info> {
+pub struct ExecuteFromTxData<'info> {
     #[account(
         mut,
         seeds = [PA_STATE_SEED],
@@ -1116,8 +1118,8 @@ pub struct SettleFromTxData<'info> {
     #[account(mut)]
     pub new_root_marker: Option<UncheckedAccount<'info>>,
 
-    /// CHECK: Validated against verifier_router stored in PAStateAccount.
-    #[account(constraint = verifier_router_program.key() == pa_state.verifier_router @ PAError::VerifierRouterFailed)]
+    /// CHECK: The build's verifier router (`RISC_ZERO_VERIFIER_ROUTER`).
+    #[account(address = RISC_ZERO_VERIFIER_ROUTER @ PAError::InvalidVerifierRouter)]
     pub verifier_router_program: UncheckedAccount<'info>,
 
     /// CHECK: Router state PDA - validated by verifier_router during CPI.
@@ -1180,15 +1182,12 @@ pub struct TxDataClose<'info> {
         seeds = [TX_DATA_SEED, authority.key().as_ref(), &upload_id.to_le_bytes()],
         bump = tx_data.bump,
         has_one = authority @ PAError::Unauthorized,
-        close = refund
+        close = authority
     )]
     pub tx_data: Account<'info, TxDataAccount>,
 
+    #[account(mut)]
     pub authority: Signer<'info>,
-
-    /// CHECK: Receives the rent refund. Must match tx_data.refund.
-    #[account(mut, address = tx_data.refund)]
-    pub refund: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -1215,22 +1214,23 @@ pub struct TxDataExtend<'info> {
 }
 
 #[derive(Accounts)]
-#[instruction(upload_id: u64, authority: Pubkey)]
+#[instruction(upload_id: u64)]
 pub struct TxDataCloseExpired<'info> {
     #[account(
         mut,
-        seeds = [TX_DATA_SEED, authority.as_ref(), &upload_id.to_le_bytes()],
+        seeds = [TX_DATA_SEED, authority.key().as_ref(), &upload_id.to_le_bytes()],
         bump = tx_data.bump,
-        close = refund
+        has_one = authority @ PAError::Unauthorized,
+        close = authority
     )]
     pub tx_data: Account<'info, TxDataAccount>,
 
     /// Anyone can call, pays tx fee.
     pub payer: Signer<'info>,
 
-    /// CHECK: Receives the rent refund. Must match tx_data.refund.
-    #[account(mut, address = tx_data.refund)]
-    pub refund: UncheckedAccount<'info>,
+    /// CHECK: The uploader, who receives the rent; the seeds and `has_one` bind it to tx_data.
+    #[account(mut)]
+    pub authority: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -1280,111 +1280,6 @@ pub struct DevSetSchemaVersion<'info> {
     pub authority: Signer<'info>,
 }
 
-// Four separate event structs with identical fields: each has its own name and
-// so its own discriminator, enabling indexers to filter by payload category at
-// the log-parsing level without decoding the event body. Every event's
-// discriminator is `events::event_discriminator` of its signature, the name
-// followed by its field types.
-
-/// Mirrors pa-evm: `event ResourcePayload(bytes32 indexed tag, uint256 index,
-/// bytes blob);`.
-#[event(discriminator = &event_discriminator("ResourcePayload([u8;32],u256,bytes)"))]
-#[derive(Debug)]
-pub struct ResourcePayload {
-    pub tag: [u8; 32],
-    pub index: U256,
-    pub blob: Vec<u8>,
-}
-
-/// Mirrors pa-evm: `event DiscoveryPayload(bytes32 indexed tag, uint256
-/// index, bytes blob);`.
-#[event(discriminator = &event_discriminator("DiscoveryPayload([u8;32],u256,bytes)"))]
-#[derive(Debug)]
-pub struct DiscoveryPayload {
-    pub tag: [u8; 32],
-    pub index: U256,
-    pub blob: Vec<u8>,
-}
-
-/// Mirrors pa-evm: `event ExternalPayload(bytes32 indexed tag, uint256 index,
-/// bytes blob);`.
-#[event(discriminator = &event_discriminator("ExternalPayload([u8;32],u256,bytes)"))]
-#[derive(Debug)]
-pub struct ExternalPayload {
-    pub tag: [u8; 32],
-    pub index: U256,
-    pub blob: Vec<u8>,
-}
-
-/// Mirrors pa-evm: `event ApplicationPayload(bytes32 indexed tag, uint256
-/// index, bytes blob);`.
-#[event(discriminator = &event_discriminator("ApplicationPayload([u8;32],u256,bytes)"))]
-#[derive(Debug)]
-pub struct ApplicationPayload {
-    pub tag: [u8; 32],
-    pub index: U256,
-    pub blob: Vec<u8>,
-}
-
-/// Mirrors pa-evm: `event KindTreeRootUpdated(bytes32 indexed kindTreeRoot);`.
-#[event(discriminator = &event_discriminator("KindTreeRootUpdated([u8;32])"))]
-#[derive(Debug)]
-pub struct KindTreeRootUpdated {
-    pub kind_tree_root: [u8; 32],
-}
-
-/// Mirrors OpenZeppelin Pausable: `event Paused(address account);`.
-#[event(discriminator = &event_discriminator("Paused(pubkey)"))]
-#[derive(Debug)]
-pub struct Paused {
-    pub account: Pubkey,
-}
-
-/// Mirrors OpenZeppelin Pausable: `event Unpaused(address account);`.
-#[event(discriminator = &event_discriminator("Unpaused(pubkey)"))]
-#[derive(Debug)]
-pub struct Unpaused {
-    pub account: Pubkey,
-}
-
-/// Mirrors OpenZeppelin Ownable: `event OwnershipTransferred(address indexed
-/// previousOwner, address indexed newOwner);`. The zero key stands for no
-/// owner: the previous owner when `initialize` sets the first one, the new owner when `renounce_ownership` gives it up.
-#[event(discriminator = &event_discriminator("OwnershipTransferred(pubkey,pubkey)"))]
-#[derive(Debug)]
-pub struct OwnershipTransferred {
-    pub previous_owner: Pubkey,
-    pub new_owner: Pubkey,
-}
-
-/// Mirrors OpenZeppelin Initializable: `event Initialized(uint64 version);`.
-/// `initialize` announces the state's schema version.
-#[event(discriminator = &event_discriminator("Initialized(u64)"))]
-#[derive(Debug)]
-pub struct Initialized {
-    pub version: u64,
-}
-
-/// Mirrors ERC1967: `event Upgraded(address indexed implementation);`. A
-/// Solana program keeps its address across upgrades, so the new code is
-/// named by its executable hash: sha256 of the code without trailing zero
-/// bytes, which `solana-verify get-program-hash` reports for the deployed
-/// program.
-#[event(discriminator = &event_discriminator("Upgraded([u8;32])"))]
-#[derive(Debug)]
-pub struct Upgraded {
-    pub implementation_hash: [u8; 32],
-}
-
-/// Mirrors pa-evm: `event CommitmentTreeRootAdded(bytes32 root);`: the
-/// empty tree's root at initialization, then the root each settlement that
-/// appends commitments produces.
-#[event(discriminator = &event_discriminator("CommitmentTreeRootAdded([u8;32])"))]
-#[derive(Debug)]
-pub struct CommitmentTreeRootAdded {
-    pub root: [u8; 32],
-}
-
 /// A logic ref to add to a denylist, as pa-evm's `DeniedLogicRef`:
 /// `consumed` names the denylist for consumed resources, else the one for
 /// created resources.
@@ -1394,89 +1289,18 @@ pub struct DeniedLogicRef {
     pub consumed: bool,
 }
 
-/// Mirrors pa-evm: `event LogicRefDenied(bytes32 indexed logicRef, bool
-/// consumed);`.
-#[event(discriminator = &event_discriminator("LogicRefDenied([u8;32],bool)"))]
-#[derive(Debug)]
-pub struct LogicRefDenied {
-    pub logic_ref: [u8; 32],
-    pub consumed: bool,
-}
-
-/// Mirrors pa-evm: `event ActionExecuted(bytes32 actionTreeRoot,
-/// bytes32[] nullifiers, bytes32[] consumedLogicRefs, bytes32[] commitments,
-/// bytes32[] createdLogicRefs);`. The commitments are appended to the tree in
-/// the order listed, action after action.
-#[event(discriminator = &event_discriminator(
-    "ActionExecuted([u8;32],vec<[u8;32]>,vec<[u8;32]>,vec<[u8;32]>,vec<[u8;32]>)"
-))]
-#[derive(Debug)]
-pub struct ActionExecuted {
-    pub action_tree_root: [u8; 32],
-    pub nullifiers: Vec<[u8; 32]>,
-    pub consumed_logic_refs: Vec<[u8; 32]>,
-    pub commitments: Vec<[u8; 32]>,
-    pub created_logic_refs: Vec<[u8; 32]>,
-}
-
-/// Mirrors pa-evm: `event TransactionExecuted(bytes32 indexed transactionId);`,
-/// the Keccak-256 hash of the concatenated action tree roots: the message the
-/// delta proof signs, unique per transaction and known to the sender before
-/// submission.
-#[event(discriminator = &event_discriminator("TransactionExecuted([u8;32])"))]
-#[derive(Debug)]
-pub struct TransactionExecuted {
-    pub transaction_id: [u8; 32],
-}
-
-/// Mirrors pa-evm: `event ForwarderCallExecuted(address indexed
-/// untrustedForwarder, bytes input, bytes output);`.
-#[event(discriminator = &event_discriminator("ForwarderCallExecuted(pubkey,bytes,bytes)"))]
-#[derive(Debug)]
-pub struct ForwarderCallExecuted {
-    pub untrusted_forwarder: Pubkey,
-    pub input: Vec<u8>,
-    pub output: Vec<u8>,
-}
-
-/// Whether the router has emergency-stopped the verifier it routes
-/// `selector` to: the `estopped` flag of the router's verifier entry
-/// `["verifier", selector]`, as pa-evm's `riscZeroVerifierPaused()` asks the
-/// router. Any other account is refused.
-fn verifier_paused(entry: &AccountInfo, router: &Pubkey, selector: [u8; 4]) -> Result<bool> {
-    let (expected, _) = Pubkey::find_program_address(&[b"verifier", &selector], router);
-    require_keys_eq!(*entry.key, expected, PAError::InvalidVerifierEntry);
-    require_keys_eq!(*entry.owner, *router, PAError::InvalidVerifierEntry);
+/// Whether the router has emergency-stopped the verifier it routes this
+/// build's selector to: the `estopped` flag of `entry`, the router's verifier
+/// entry `["verifier", RISC_ZERO_VERIFIER_SELECTOR]` (the accounts' seeds pin
+/// it), as pa-evm's `riscZeroVerifierPaused()` asks the router.
+fn verifier_paused(entry: &AccountInfo) -> Result<bool> {
+    require_keys_eq!(
+        *entry.owner,
+        RISC_ZERO_VERIFIER_ROUTER,
+        PAError::InvalidVerifierEntry
+    );
     let data = entry.try_borrow_data()?;
     let entry = verifier_router::accounts::VerifierEntry::try_deserialize(&mut &data[..])
         .map_err(|_| error!(PAError::InvalidVerifierEntry))?;
     Ok(entry.estopped)
-}
-
-fn emit_app_data_events(
-    events: &events::EventCpi,
-    tag: &arm_core::Digest,
-    app_data: &arm_core::logic_instance::AppData,
-) -> Result<()> {
-    let tag_bytes: [u8; 32] = (*tag).into();
-
-    macro_rules! emit_payloads {
-        ($payloads:expr, $Event:ident) => {
-            for (i, payload) in $payloads.iter().enumerate() {
-                if payload.deletion_criterion == DELETION_CRITERION_NEVER {
-                    events.emit(&$Event {
-                        tag: tag_bytes,
-                        index: U256::from(i),
-                        blob: arm_core::utils::words_to_bytes(&payload.blob).to_vec(),
-                    })?;
-                }
-            }
-        };
-    }
-
-    emit_payloads!(app_data.resource_payload, ResourcePayload);
-    emit_payloads!(app_data.discovery_payload, DiscoveryPayload);
-    emit_payloads!(app_data.external_payload, ExternalPayload);
-    emit_payloads!(app_data.application_payload, ApplicationPayload);
-    Ok(())
 }

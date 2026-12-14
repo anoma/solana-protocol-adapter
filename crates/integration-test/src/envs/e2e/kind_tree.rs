@@ -13,7 +13,7 @@ use anyhow::Context;
 pub(super) fn load_devnet() -> anyhow::Result<[u8; 32]> {
     let entries: Vec<KindTreeEntry> = tree::staging::tree(SolanaCluster::Devnet)
         .context("no kind tree is recorded for solana-devnet")?
-        .entries
+        .entries()
         .iter()
         .map(KindTreeEntry::from)
         .collect();
