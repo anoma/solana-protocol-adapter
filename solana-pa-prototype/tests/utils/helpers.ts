@@ -40,6 +40,7 @@ import { ProtocolAdapter } from "../../target/types/protocol_adapter";
 import { deriveTxDataPda } from "../../client/pda";
 import {
   MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES,
+  ProtocolAdapterInstance,
   SETTLE_COMPUTE_UNIT_LIMIT,
   SETTLE_HEAP_FRAME_BYTES,
   TXDATA_CHUNK_SIZE,
@@ -282,14 +283,17 @@ export async function uploadTxData(
   expiresSlotOverride?: anchor.BN,
 ): Promise<TxDataUpload> {
   const upload = await initTxData(program, paState, authority, payload.length, expiresSlotOverride);
-  const { uploadId, txData } = upload;
   const provider = program.provider as anchor.AnchorProvider;
+  // The client builds the writes: Anchor's TypeScript coder encodes into a
+  // 1,000-byte buffer, short of a chunk.
+  const adapter = new ProtocolAdapterInstance(
+    address(program.programId.toBase58()),
+    createSolanaRpc(provider.connection.rpcEndpoint),
+  );
+  const uploadId = BigInt(upload.uploadId.toString());
   for (let offset = 0; offset < payload.length; offset += TXDATA_CHUNK_SIZE) {
     const chunk = payload.subarray(offset, Math.min(payload.length, offset + TXDATA_CHUNK_SIZE));
-    const write = await program.methods
-      .txdataWrite(uploadId, offset, chunk)
-      .accountsPartial({ txData, authority: authority.publicKey })
-      .instruction();
+    const write = await adapter.txdataWriteIx(address(authority.publicKey.toBase58()), uploadId, offset, chunk);
     // The authority pays, as a submitter is both: the chunk size is the
     // largest a write transaction with one signer carries.
     await sendV1(provider, authority, [write], [], { computeUnitLimit: UPLOAD_COMPUTE_UNIT_LIMIT });
@@ -367,7 +371,7 @@ export function sendSettlementV1(
   instructions: TransactionInstruction[],
   signers: Keypair[],
 ): Promise<string> {
-  return sendV1(provider, (provider.wallet as anchor.Wallet).payer, instructions, signers, {
+  return sendV1(provider, (provider.wallet as anchor.Wallet).payer, instructions.map(kitInstruction), signers, {
     computeUnitLimit: SETTLE_COMPUTE_UNIT_LIMIT,
     heapFrameBytes: SETTLE_HEAP_FRAME_BYTES,
   });
@@ -385,7 +389,7 @@ export function sendSettlementV1(
 async function sendV1(
   provider: anchor.AnchorProvider,
   payer: Keypair,
-  instructions: TransactionInstruction[],
+  instructions: Instruction[],
   signers: Keypair[],
   budget: { computeUnitLimit: number; heapFrameBytes?: number },
 ): Promise<string> {
@@ -402,7 +406,7 @@ async function sendV1(
     (m) => setTransactionMessageLoadedAccountsDataSizeLimit(MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES, m),
   );
   const message = appendTransactionMessageInstructions(
-    instructions.map(kitInstruction),
+    instructions,
     budget.heapFrameBytes === undefined ? budgeted : setTransactionMessageHeapSize(budget.heapFrameBytes, budgeted),
   );
   const keyPairs = await Promise.all(
