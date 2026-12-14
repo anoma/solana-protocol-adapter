@@ -8,11 +8,10 @@
  */
 import { PublicKey } from "@solana/web3.js";
 import { assert } from "chai";
-import { EMPTY_KIND_TREE_ROOT, PADDING_LEAF_BYTES, SCHEMA_VERSION } from "../../client/constants";
 import { initializeAdapter } from "../../client/instructions";
-import { deriveUpgradeAuthorityPda } from "../../client/pda";
 import { upgradeAuthority } from "../../client/upgrade";
 import { PAUSED_MOCK_SELECTOR, VERIFIER_ROUTER_ID, getVerifierEntryPda } from "../../client/verifier";
+import { PADDING_LEAF } from "../utils/constants";
 import { assertFails } from "../utils/helpers";
 import {
   PROOF_SELECTOR,
@@ -85,19 +84,15 @@ describe("protocol-adapter (initialize)", () => {
     assert.equal(state.owner.toBase58(), provider.wallet.publicKey.toBase58(), "the initial owner is stored");
     assert.equal(
       (await upgradeAuthority(provider.connection, program.programId))?.toBase58(),
-      deriveUpgradeAuthorityPda(program.programId).toBase58(),
+      PublicKey.findProgramAddressSync([Buffer.from("upgrade_authority")], program.programId)[0].toBase58(),
       "the program's upgrade authority is its PDA, so only `upgrade` upgrades it",
     );
-    assert.deepEqual(
-      Buffer.from(state.kindTreeRoot),
-      EMPTY_KIND_TREE_ROOT,
-      "initialize must store the empty kind tree's root",
-    );
+    assert.deepEqual(Buffer.from(state.kindTreeRoot), PADDING_LEAF, "initialize must store the empty kind tree's root");
     assert.isFalse(state.paused, "the adapter starts unpaused");
     assert.equal(state.nextIndex.toNumber(), 0, "the tree starts empty");
     assert.equal(state.currentDepth, 0, "the tree starts at depth 0, as pa-evm's");
     assert.deepEqual(state.frontier, [], "the empty tree has no left siblings");
-    assert.deepEqual(Buffer.from(state.root as number[]), PADDING_LEAF_BYTES, "the root is the empty tree's");
+    assert.deepEqual(Buffer.from(state.root as number[]), PADDING_LEAF, "the root is the empty tree's");
     // pa-evm's initializer sets the owner (OwnershipTransferred from the zero
     // address), adds the empty tree's root (CommitmentTreeRootAdded) and
     // installs the empty kind tree (KindTreeRootUpdated), in that
@@ -111,9 +106,9 @@ describe("protocol-adapter (initialize)", () => {
     );
     assert.equal(events[0].data.previousOwner.toBase58(), PublicKey.default.toBase58(), "from no owner");
     assert.equal(events[0].data.newOwner.toBase58(), provider.wallet.publicKey.toBase58(), "to the initial owner");
-    assert.deepEqual(Buffer.from(events[1].data.root), PADDING_LEAF_BYTES, "the empty tree's root");
-    assert.deepEqual(Buffer.from(events[2].data.kindTreeRoot), EMPTY_KIND_TREE_ROOT);
-    assert.equal(events[3].data.version.toNumber(), SCHEMA_VERSION, "the state's schema version");
+    assert.deepEqual(Buffer.from(events[1].data.root), PADDING_LEAF, "the empty tree's root");
+    assert.deepEqual(Buffer.from(events[2].data.kindTreeRoot), PADDING_LEAF, "the empty kind tree's root");
+    assert.equal(events[3].data.version.toNumber(), 5, "the state's schema version, 5");
   });
 
   // pa-evm's RISC_ZERO_VERIFIER_ROUTER() and RISC_ZERO_VERIFIER_SELECTOR():

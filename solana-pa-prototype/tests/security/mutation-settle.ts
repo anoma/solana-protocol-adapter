@@ -5,7 +5,8 @@
  * `execute`; the full-size ones go through a TxData upload.
  */
 import { AccountMeta, Keypair } from "@solana/web3.js";
-import { loadFixture } from "../utils/fixtures";
+import { assert } from "chai";
+import { loadFixture, parseSelectorFromFixture } from "../utils/fixtures";
 import { assertFails } from "../utils/helpers";
 import {
   DUMMY_ROOT_MARKER,
@@ -17,6 +18,16 @@ import {
   sendRawExecute,
   useAdapterSuite,
 } from "../utils/adapterSuite";
+
+/** BN254's base field modulus. */
+const BN254_P = 21888242871839275222246405745257275088696311157297823662689037894645226208583n;
+
+/** Whether the big-endian (x, y) of `point` is on BN254's G1, y² = x³ + 3, with both coordinates field elements. */
+function isBn254G1Point(point: Buffer): boolean {
+  const x = BigInt(`0x${point.subarray(0, 32).toString("hex")}`);
+  const y = BigInt(`0x${point.subarray(32, 64).toString("hex")}`);
+  return x < BN254_P && y < BN254_P && (y * y - (x * x * x + 3n)) % BN254_P === 0n;
+}
 
 /** Truncate a buffer. Returns a new buffer. */
 function truncate(buf: Buffer, len: number): Buffer {
@@ -61,21 +72,45 @@ describe("Security: mutation-based settle tests", () => {
 
   // --- Proof mutations ---
 
-  // The primary fixture with its seal's pi_c[0] flipped and the selector
-  // intact (fixture-gen's corrupt_seal.json variant): the router routes it
-  // to the fixture's verifier, which rejects the malformed point.
-  // Every account the settlement needs is supplied, so the corrupted proof
-  // is the only defect: the forwarder call runs before verification, as in
-  // pa-evm, and the verifier rejects the seal.
-  it("rejects transaction with corrupted proof bytes", async () => {
+  // A Groth16 seal's pi_c that is not a point of BN254's G1 is a malformed
+  // proof; one that is a point, but not the proof's, fails verification. The
+  // fixture's pi_c is corrupted (fixture-gen's corrupt_seal.json); the
+  // generator (1, 2) is a point. Every account the settlement needs is
+  // supplied, so the seal is the only defect. A verifier that reads no curve
+  // points (the mock) rejects the corrupted seal as not verifying.
+  it("rejects a corrupted proof as malformed off the curve and as failing verification on it", async () => {
     const corrupt = await loadFixture("corrupt_seal.json");
-    return assertFails(
-      settleUploaded(
-        Buffer.from(corrupt.tx_b64, "base64"),
-        buildSettleRemainingAccounts(deriveNullifierAccounts(corrupt.consumed_nullifiers_b64)),
-      ),
-      VERIFIER.malformedProof,
-    );
+    const tx = Buffer.from(corrupt.tx_b64, "base64");
+    const accounts = buildSettleRemainingAccounts(deriveNullifierAccounts(corrupt.consumed_nullifiers_b64));
+    if (VERIFIER.malformedProof === undefined) {
+      await assertFails(settleUploaded(tx, accounts), VERIFIER.rejection);
+      return;
+    }
+    const malformedProof = VERIFIER.malformedProof;
+    // The seal follows the selector: pi_a (64 bytes), pi_b (128), pi_c (64),
+    // each coordinate a big-endian field element.
+    const selector = parseSelectorFromFixture(corrupt.selector);
+    const selectorAt = tx.indexOf(selector);
+    assert.notEqual(selectorAt, -1, "the selector is in the tx");
+    assert.equal(tx.lastIndexOf(selector), selectorAt, "one selector in the tx");
+    const piCAt = selectorAt + 4 + 64 + 128;
+
+    const generator = Buffer.alloc(64);
+    generator[31] = 1;
+    generator[63] = 2;
+    const cases = [
+      { name: "the fixture's pi_c", tx, onCurve: false },
+      {
+        name: "the generator as pi_c",
+        tx: Buffer.concat([tx.subarray(0, piCAt), generator, tx.subarray(piCAt + 64)]),
+        onCurve: true,
+      },
+    ];
+
+    for (const { name, tx, onCurve } of cases) {
+      assert.equal(isBn254G1Point(tx.subarray(piCAt, piCAt + 64)), onCurve, `${name}: on the curve`);
+      await assertFails(settleUploaded(tx, accounts), onCurve ? VERIFIER.rejection : malformedProof);
+    }
   });
 
   it("rejects all-zero payload of valid length", () =>
@@ -86,17 +121,17 @@ describe("Security: mutation-based settle tests", () => {
 
   // --- Remaining accounts mutations ---
 
+  // The transaction consumes a resource, whose nullifier marker is missing.
   it("rejects settlement with no remaining accounts", () =>
-    assertFails(settleUploaded(validTx, []), { program, error: "InvalidTransactionData" }));
+    assertFails(settleUploaded(validTx, []), { program, error: "AccountNotEnoughKeys" }));
 
-  // The first remaining account is read as the consumed resource's nullifier
-  // marker, before any forwarder segment (ForwarderProgramMismatch is settle.ts's).
-  it("rejects settlement with random remaining accounts", () => {
-    const randomAccounts = Array.from({ length: 3 }, () => ({
-      pubkey: Keypair.generate().publicKey,
-      isWritable: true,
-      isSigner: false,
-    }));
-    return assertFails(settleUploaded(validTx, randomAccounts), { program, error: "NullifierPdaMismatch" });
+  // Every account is the settlement's own except the consumed resource's
+  // nullifier marker, which is at another address.
+  it("rejects a nullifier marker at another address", () => {
+    const [marker, ...rest] = buildSettleRemainingAccounts(nullifierAccounts);
+    return assertFails(settleUploaded(validTx, [{ ...marker, pubkey: Keypair.generate().publicKey }, ...rest]), {
+      program,
+      error: "NullifierPdaMismatch",
+    });
   });
 });

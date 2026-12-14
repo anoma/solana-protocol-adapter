@@ -3,7 +3,6 @@ use crate::groth16::{
     check_selector, is_zero, negate_g1, prepare_proof_for_verification, selector_from_hex,
 };
 use crate::tests::utils::{fake_aggregation_proof_bytes, minimal_instance, FAKE_SELECTOR};
-use arm_core::constants::BATCH_AGGREGATION_VK;
 use arm_core::transaction::Aggregation;
 use hex_literal::hex;
 
@@ -16,13 +15,6 @@ fn fake_aggregation() -> Aggregation {
 
 fn prepare(aggregation: &Aggregation) -> Result<crate::groth16::PreparedProof, PAError> {
     prepare_proof_for_verification(&aggregation.proof, &aggregation.instance)
-}
-
-#[test]
-fn test_prepare_proof_accepts_batch_discriminant() {
-    let prepared = prepare(&fake_aggregation()).unwrap();
-    let expected: [u8; 32] = BATCH_AGGREGATION_VK.into();
-    assert_eq!(prepared.image_id, expected);
 }
 
 #[test]

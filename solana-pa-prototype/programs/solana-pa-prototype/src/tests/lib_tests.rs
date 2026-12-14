@@ -1,33 +1,3 @@
-use crate::state::{PAStateAccount, TxDataAccount};
-
-mod governance_tests {
-    use super::*;
-
-    #[test]
-    fn test_pa_state_account_space_calculation() {
-        // Schema version 5: the 32-byte owner after the bump, no verifier
-        // router or selector, and the two denylists' 4-byte lengths after
-        // the fields.
-        assert_eq!(PAStateAccount::INITIAL_SPACE, 144);
-        assert_eq!(PAStateAccount::MAX_SPACE, 1200);
-        assert_eq!(PAStateAccount::space(1, 0), 176);
-        assert_eq!(PAStateAccount::space(2, 0), 208);
-        assert_eq!(PAStateAccount::space(32, 0), 1168);
-        // The tree of 2^32 leaves, the deepest, is 33 levels deep.
-        assert_eq!(PAStateAccount::space(33, 0), 1200);
-        // Each denylist entry adds its 32 bytes.
-        assert_eq!(PAStateAccount::space(1, 2), 176 + 64);
-    }
-
-    #[test]
-    fn test_tx_data_account_space_calculation() {
-        // discriminator(8) + bump(1) + authority(32) + written_len(4) +
-        // expires_slot(8) + payload length prefix(4)
-        assert_eq!(TxDataAccount::space(0), 57);
-        assert_eq!(TxDataAccount::space(1000), 1057);
-    }
-}
-
 mod txdata_expiry_bounds_tests {
     use crate::tests::utils::{assert_anchor_err, create_test_pa_state};
     use crate::validate_expiry_bounds;

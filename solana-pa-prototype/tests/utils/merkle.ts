@@ -3,8 +3,11 @@ import { PublicKey } from "@solana/web3.js";
 import { Program } from "@anchor-lang/core";
 import { createHash } from "crypto";
 import { ProtocolAdapter } from "../../target/types/protocol_adapter";
-import { MAX_LEAF_COUNT, PADDING_LEAF_BYTES } from "../../client/constants";
 import { deriveRootMarkerPda } from "../../client/pda";
+import { PADDING_LEAF } from "./constants";
+
+// pa-evm's tree holds 2^32 leaves.
+const MAX_LEAF_COUNT = 2n ** 32n;
 
 function hashTwo(left: Buffer, right: Buffer): Buffer {
   return createHash("sha256").update(left).update(right).digest();
@@ -13,7 +16,7 @@ function hashTwo(left: Buffer, right: Buffer): Buffer {
 // The root of the empty subtree at `level`, as merkle.rs's zeros:
 // zeros[0] = PADDING_LEAF, zeros[i] = hash(zeros[i-1], zeros[i-1]).
 function emptySubtreeRoot(level: number): Buffer {
-  let node = PADDING_LEAF_BYTES;
+  let node: Buffer = PADDING_LEAF;
   for (let i = 0; i < level; i++) node = hashTwo(node, node);
   return node;
 }
@@ -47,7 +50,7 @@ function computeRootAfterAppend(state: TreeState, leaves: Buffer[]): Buffer {
   }
 
   let nodeIndex = nextIndex;
-  let node: Buffer = PADDING_LEAF_BYTES;
+  let node: Buffer = PADDING_LEAF;
   for (let level = 0; level < frontier.length; level++) {
     node = (nodeIndex & 1n) === 1n ? hashTwo(frontier[level], node) : hashTwo(node, emptySubtreeRoot(level));
     nodeIndex >>= 1n;

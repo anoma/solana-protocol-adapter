@@ -72,7 +72,7 @@ macro_rules! assert_anchor_err {
 pub(crate) use assert_anchor_err;
 
 use crate::merkle::EMPTY_TREE_ROOT_INITIAL;
-use crate::state::{PAStateAccount, EMPTY_KIND_TREE_ROOT};
+use crate::state::{PAStateAccount, TxDataAccount, EMPTY_KIND_TREE_ROOT};
 use crate::transaction::{
     Action, AppData, DeletionCriterion, Delta, ExpirableBlob, ResourceInstance, Transaction,
 };
@@ -196,4 +196,24 @@ pub fn fake_aggregation_proof_bytes() -> Vec<u8> {
 /// Variable-depth tree starting at depth 0 (capacity = 1 leaf).
 pub fn create_test_pa_state() -> PAStateAccount {
     PAStateAccount::running(0, Pubkey::new_unique())
+}
+
+/// An upload buffer of `capacity` payload bytes, none written yet.
+pub fn make_txdata(capacity: usize, expires_slot: u64) -> TxDataAccount {
+    TxDataAccount {
+        bump: 0,
+        authority: Pubkey::default(),
+        written_len: 0,
+        expires_slot,
+        payload: vec![0u8; capacity],
+    }
+}
+
+/// An account's encoding as Anchor stores it: discriminator, then Borsh.
+pub fn serialized<T: anchor_lang::AccountSerialize>(account: &T) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    account
+        .try_serialize(&mut bytes)
+        .expect("the account serializes");
+    bytes
 }

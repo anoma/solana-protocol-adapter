@@ -11,7 +11,6 @@ import { BN, Idl, Program } from "@anchor-lang/core";
 import { SystemProgram } from "@solana/web3.js";
 import { assert } from "chai";
 import { readFileSync } from "fs";
-import { SCHEMA_VERSION } from "../../client/constants";
 import {
   denyLogicRefs,
   initializeAdapter,
@@ -64,7 +63,7 @@ describe("protocol-adapter (upgraded in place from the deployed build)", () => {
       .accountsPartial({ verifierEntry: previousVerifierEntry })
       .rpc();
     const bytes = (await provider.connection.getAccountInfo(paState))!.data;
-    assert.equal(bytes[8], SCHEMA_VERSION, "the previous build writes this build's schema version");
+    assert.equal(bytes[8], 5, "the previous build writes schema version 5, this build's");
   });
 
   // The previous build settles, denies, retunes and pauses, so the state

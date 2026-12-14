@@ -1,15 +1,7 @@
-use crate::state::{PAStateAccount, EMPTY_KIND_TREE_ROOT, SCHEMA_VERSION};
-use crate::tests::utils::create_test_pa_state;
+use crate::state::{PAStateAccount, TxDataAccount, EMPTY_KIND_TREE_ROOT, SCHEMA_VERSION};
+use crate::tests::utils::{create_test_pa_state, make_txdata, serialized};
 use anchor_lang::prelude::*;
 use arm_core::merkle_path::PADDING_LEAF;
-
-fn serialized(state: &PAStateAccount) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    state
-        .try_serialize(&mut bytes)
-        .expect("PAStateAccount serializes");
-    bytes
-}
 
 #[test]
 fn schema_version_is_byte_eight_of_the_account_data() {
@@ -69,6 +61,19 @@ fn space_is_the_encoding_of_a_grown_state_with_denials() {
         serialized(&state).len(),
         PAStateAccount::space(state.depth(), state.denied_count()),
     );
+}
+
+/// An upload buffer is created at `space(len)` and holds a payload of `len`
+/// bytes, so `space` must be the encoding length of that account.
+#[test]
+fn tx_data_space_is_the_encoding_of_its_payload() {
+    for len in [0, 1, 1000] {
+        assert_eq!(
+            serialized(&make_txdata(len, 0)).len(),
+            TxDataAccount::space(len),
+            "payload of {len} bytes"
+        );
+    }
 }
 
 /// pa-evm's two denylists: a consumed resource is checked against the one

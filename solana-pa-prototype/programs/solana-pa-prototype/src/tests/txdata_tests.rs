@@ -1,19 +1,7 @@
 //! Tests TxDataAccount write semantics in isolation (without Anchor context).
 
-use anchor_lang::prelude::Pubkey;
-
 use crate::error::PAError;
-use crate::state::TxDataAccount;
-
-fn make_txdata(capacity: usize, expires_slot: u64) -> TxDataAccount {
-    TxDataAccount {
-        bump: 0,
-        authority: Pubkey::default(),
-        written_len: 0,
-        expires_slot,
-        payload: vec![0u8; capacity],
-    }
-}
+use crate::tests::utils::make_txdata;
 
 #[test]
 fn test_txdata_write_sequential() {
