@@ -98,17 +98,40 @@ impl Environment {
     }
 }
 
+/// `E2E_RPC_URL` serves the cluster of genesis hash `found`, not devnet,
+/// whose genesis hash is `devnet`.
+#[derive(Debug, PartialEq, Eq)]
+struct NotDevnet {
+    found: solana_message::Hash,
+    devnet: solana_message::Hash,
+}
+
+impl std::fmt::Display for NotDevnet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "E2E_RPC_URL serves the cluster of genesis hash {}, not devnet's {}, whose \
+             adapter the cluster runtime settles on",
+            self.found, self.devnet
+        )
+    }
+}
+
+impl std::error::Error for NotDevnet {}
+
 /// Refuses a cluster whose genesis hash is `genesis_hash` unless it is
 /// devnet's.
 fn ensure_devnet(genesis_hash: &solana_message::Hash) -> anyhow::Result<()> {
     let devnet = ClusterType::Devnet
         .get_genesis_hash()
         .context("devnet has no recorded genesis hash")?;
-    anyhow::ensure!(
-        *genesis_hash == devnet,
-        "E2E_RPC_URL serves the cluster of genesis hash {genesis_hash}, not devnet's \
-         {devnet}, whose adapter the cluster runtime settles on"
-    );
+    if *genesis_hash != devnet {
+        return Err(NotDevnet {
+            found: *genesis_hash,
+            devnet,
+        }
+        .into());
+    }
     Ok(())
 }
 
@@ -123,9 +146,13 @@ mod tests {
         for cluster in [ClusterType::MainnetBeta, ClusterType::Testnet] {
             let refused = ensure_devnet(&hash(cluster)).unwrap_err();
             println!("{cluster:?}: {refused:#}");
-            assert!(
-                refused.to_string().contains(&hash(cluster).to_string()),
-                "{cluster:?}: the refusal does not name the cluster's genesis hash: {refused:#}"
+            assert_eq!(
+                refused.downcast_ref::<NotDevnet>(),
+                Some(&NotDevnet {
+                    found: hash(cluster),
+                    devnet: hash(ClusterType::Devnet),
+                }),
+                "{cluster:?}: the refusal is not for this cluster's genesis hash: {refused:#}"
             );
         }
     }

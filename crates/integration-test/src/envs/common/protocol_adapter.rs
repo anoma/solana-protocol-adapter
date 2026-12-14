@@ -387,29 +387,49 @@ pub(in crate::envs) fn preflight_logs(error: &anyhow::Error) -> Option<&[String]
     }
 }
 
-/// Every instruction of the transactions `plan` sends: the upload's, and the
-/// settlement's with the instructions the forwarders put before it.
 /// The settlement sent from an upload, once the upload's close was sent: its
-/// outcome when the close succeeded, otherwise the close's failure, naming
-/// what became of the settlement (the signature of one that landed, the
-/// failure of one that did not), which a caller must not mistake for the
-/// settlement's own refusal.
+/// outcome when the close succeeded, otherwise a `CloseFailed`, which a
+/// caller must not mistake for the settlement's own refusal.
 fn closed_after(
     settled: anyhow::Result<Signature>,
     closed: anyhow::Result<()>,
 ) -> anyhow::Result<anyhow::Result<Signature>> {
-    let Err(close_failure) = closed else {
-        return Ok(settled);
-    };
-    let outcome = match &settled {
-        Ok(signature) => format!("the settlement {signature} landed"),
-        Err(failure) => format!("the settlement failed: {failure:#}"),
-    };
-    Err(close_failure.context(format!(
-        "failed to close the transaction-data upload; {outcome}"
-    )))
+    match closed {
+        Ok(()) => Ok(settled),
+        Err(close) => Err(CloseFailed {
+            settlement: settled,
+            close,
+        }
+        .into()),
+    }
 }
 
+/// The upload's close failed after its settlement was sent: `settlement` is
+/// what became of the settlement, `close` why the close failed.
+#[derive(Debug)]
+struct CloseFailed {
+    settlement: anyhow::Result<Signature>,
+    close: anyhow::Error,
+}
+
+impl std::fmt::Display for CloseFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "failed to close the transaction-data upload; ")?;
+        match &self.settlement {
+            Ok(signature) => write!(f, "the settlement {signature} landed"),
+            Err(failure) => write!(f, "the settlement failed: {failure:#}"),
+        }
+    }
+}
+
+impl std::error::Error for CloseFailed {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.close.as_ref())
+    }
+}
+
+/// Every instruction of the transactions `plan` sends: the upload's, and the
+/// settlement's with the instructions the forwarders put before it.
 fn planned_instructions(plan: &SettlementPlan) -> Vec<Instruction> {
     let upload = plan.upload.iter().flat_map(|upload| {
         std::iter::once(&upload.init)
@@ -562,39 +582,48 @@ fn settlement_event(data: &[u8]) -> anyhow::Result<Event> {
 #[cfg(test)]
 mod tests {
     /// A failed close of the upload reports what became of the settlement:
-    /// the signature of one that landed, the failure of one that did not.
+    /// the signature of one that landed, the failure of one that did not,
+    /// as values a caller can match.
     #[test]
     fn a_failed_close_reports_the_settlements_outcome() {
+        fn close_failed(error: &anyhow::Error) -> &anyhow::Result<Signature> {
+            println!("{error:#}");
+            let close_failed = error
+                .downcast_ref::<CloseFailed>()
+                .expect("a failed close is a CloseFailed");
+            assert_eq!(format!("{}", close_failed.close), "close refused");
+            &close_failed.settlement
+        }
         let signature = Signature::from([7; 64]);
         let landed =
             closed_after(Ok(signature), Err(anyhow::anyhow!("close refused"))).unwrap_err();
-        let landed = format!("{landed:#}");
-        println!("{landed}");
-        assert!(
-            landed.contains(&signature.to_string()) && landed.contains("close refused"),
-            "the error does not name the settlement that landed: {landed}"
-        );
+        assert_eq!(close_failed(&landed).as_ref().ok(), Some(&signature));
 
         let refused = closed_after(
-            Err(anyhow::anyhow!("NonExistingRoot")),
+            Err(SubmissionError::TruncatedLog.into()),
             Err(anyhow::anyhow!("close refused")),
         )
         .unwrap_err();
-        let refused = format!("{refused:#}");
-        println!("{refused}");
+        let failure = close_failed(&refused).as_ref().unwrap_err();
         assert!(
-            refused.contains("NonExistingRoot") && refused.contains("close refused"),
-            "the error does not name the settlement's failure: {refused}"
+            matches!(
+                failure.downcast_ref::<SubmissionError>(),
+                Some(SubmissionError::TruncatedLog)
+            ),
+            "the settlement's own failure is kept: {failure:#}"
         );
 
         assert_eq!(
             closed_after(Ok(signature), Ok(())).unwrap().unwrap(),
             signature
         );
-        let failed = closed_after(Err(anyhow::anyhow!("NonExistingRoot")), Ok(()))
+        let failed = closed_after(Err(SubmissionError::TruncatedLog.into()), Ok(()))
             .unwrap()
             .unwrap_err();
-        assert_eq!(format!("{failed:#}"), "NonExistingRoot");
+        assert!(matches!(
+            failed.downcast_ref::<SubmissionError>(),
+            Some(SubmissionError::TruncatedLog)
+        ));
     }
 
     use super::*;
