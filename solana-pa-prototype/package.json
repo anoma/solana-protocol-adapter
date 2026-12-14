@@ -10,6 +10,7 @@
     "bs58": "^6.0.0"
   },
   "devDependencies": {
+    "@anomaorg/pa-solana-client": "https://github.com/anoma/anoma-pa-solana-client/releases/download/bindings/v0.16.1/anomaorg-pa-solana-client-0.16.1.tgz",
     "@noble/hashes": "1.8.0",
     "@solana-program/program-metadata": "^0.10.0",
     "@solana/kit": "^8.4.0",

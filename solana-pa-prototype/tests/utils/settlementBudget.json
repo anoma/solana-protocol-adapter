@@ -1,7 +1,0 @@
-{
-  "computeUnitLimit": 500000,
-  "heapFrameBytes": 262144,
-  "loadedAccountsDataSizeBytes": 67108864,
-  "uploadComputeUnitLimit": 200000,
-  "txdataChunkSize": 3856
-}

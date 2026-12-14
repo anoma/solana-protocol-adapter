@@ -38,7 +38,13 @@ import { assert } from "chai";
 import { execFileSync } from "child_process";
 import { ProtocolAdapter } from "../../target/types/protocol_adapter";
 import { deriveTxDataPda } from "../../client/pda";
-import settlementBudget from "./settlementBudget.json";
+import {
+  MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES,
+  SETTLE_COMPUTE_UNIT_LIMIT,
+  SETTLE_HEAP_FRAME_BYTES,
+  TXDATA_CHUNK_SIZE,
+  UPLOAD_COMPUTE_UNIT_LIMIT,
+} from "@anomaorg/pa-solana-client";
 
 /**
  * Fund a keypair from the provider wallet, topping up to the requested amount.
@@ -331,29 +337,6 @@ export async function waitForSlotPast(
   }
   throw new Error(`Timed out waiting for slot past ${targetSlot} after ${timeoutMs}ms`);
 }
-
-/**
- * The compute limit every settlement the suite sends states: the published
- * client's `SETTLE_COMPUTE_UNIT_LIMIT`, as the harness's `settlement_budget`
- * test checks settlementBudget.json against the client.
- */
-export const SETTLE_COMPUTE_UNIT_LIMIT = settlementBudget.computeUnitLimit;
-
-/** The heap frame requested for every settlement: the client's `SETTLE_HEAP_FRAME_BYTES`. */
-export const SETTLE_HEAP_FRAME_BYTES = settlementBudget.heapFrameBytes;
-
-/**
- * The account data a settlement transaction may load: the client's
- * `MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES`, the runtime's maximum, which legacy
- * and v0 transactions get by default and a v1 transaction states.
- */
-const MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES = settlementBudget.loadedAccountsDataSizeBytes;
-
-/** The compute limit of an upload's transactions: the client's `UPLOAD_COMPUTE_UNIT_LIMIT`. */
-const UPLOAD_COMPUTE_UNIT_LIMIT = settlementBudget.uploadComputeUnitLimit;
-
-/** The bytes of one upload write: the client's `TXDATA_CHUNK_SIZE`, the most a v1 transaction carries. */
-const TXDATA_CHUNK_SIZE = settlementBudget.txdataChunkSize;
 
 /** A web3.js instruction as @solana/kit's. */
 function kitInstruction(ix: TransactionInstruction): Instruction {

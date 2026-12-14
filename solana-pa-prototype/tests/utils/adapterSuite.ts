@@ -40,6 +40,7 @@ import {
   VERIFIER_ROUTER_ID,
 } from "../../client/verifier";
 import { PADDING_LEAF_BYTES } from "../../client/constants";
+import { SETTLE_COMPUTE_UNIT_LIMIT, SETTLE_HEAP_FRAME_BYTES } from "@anomaorg/pa-solana-client";
 import { createdCommitmentsOf, type Fixture, loadFixture, parseSelectorFromFixture, requireFixture } from "./fixtures";
 import {
   confirmedTransaction,
@@ -47,8 +48,6 @@ import {
   initTxData as initTxDataOf,
   makeFunder,
   sendSettlementV1,
-  SETTLE_COMPUTE_UNIT_LIMIT,
-  SETTLE_HEAP_FRAME_BYTES,
   solanaCli,
   TxDataUpload,
   uploadTxData as uploadTxDataTo,
