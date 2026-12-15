@@ -1,30 +1,52 @@
 # Operating a Protocol Adapter Deployment
 
-This document is the operator's procedure set for a Protocol Adapter (PA) deployment: how to deploy and initialize it, upgrade it, run it, pause it, and retire it permanently. The one fact that shapes everything here: **the adapter is upgradeable by its owner, so "paused forever" is not enforced by the chain — it is enforced by custody of the ownership.** The same holds for pa-evm V2, a UUPS proxy its owner upgrades in place (`upgradeToAndCall`) and pauses and unpauses (`pause()`, `unpause()`); the Solana adapter has the same owner-only `upgrade`, `pause` and `unpause`. Renouncing the ownership, the last Sunsetting step, makes a pause permanent.
+**The owner can upgrade the adapter, so the chain does not enforce a permanent pause. Only the custody of the ownership makes a pause permanent.** This document gives the operator's procedures for a Protocol Adapter (PA) deployment. They deploy and initialize it, upgrade it, run it, pause it, and retire it permanently. The last step of Sunsetting renounces the ownership, and this makes a pause permanent.
 
-Commands run through `./scripts/dev.sh` from `solana-pa-prototype/`, which enters the Nix shell automatically; cluster operations take `--cluster <localnet|devnet|mainnet>` (see `scripts/ops.sh` for all flags). devnet and mainnet operations go through the operator's RPC provider: pass `--url <rpc>` or set `DEVNET_RPC_URL` / `MAINNET_RPC_URL`; there is no public-endpoint default. Commands shown as `solana`, `npx` or `solana-verify` run directly.
+pa-evm V2 has the same model. It is a UUPS proxy that its owner upgrades in place (`upgradeToAndCall`), pauses (`pause()`) and unpauses (`unpause()`). The Solana adapter has the same owner-only instructions `upgrade`, `pause` and `unpause`.
 
-`dev.sh anchor-test --cluster <devnet|mainnet>` runs the local suite's tests against the live deployment, building on whatever history it holds: every spec file outside `tests/fresh/` and `tests/terminal/`, without the tests tagged `@localnet` (those need the owner, change a deployment setting, or call a program deployed only on a local validator). The run first proves its own fixture set for the deployment, under a salt no earlier run used and against the kind tree whose root it stores, so name that tree's JSON (as fixture-gen reads it) in `PA_KIND_TREE`; proving runs locally unless `QUEUE_BASE_URL` sends it to the workers queue. Its wallet must own nothing under test: the run refuses a wallet that holds an owner's role: the adapter's stored owner, or a program's upgrade authority while that is not the program's own PDA. Use a separate funded test wallet (`--wallet`).
+## Commands and clusters
+
+Run the commands through `./scripts/dev.sh` from `solana-pa-prototype/`. The script enters the Nix shell automatically. Cluster operations take `--cluster <localnet|devnet|mainnet>`. `scripts/ops.sh` lists all flags.
+
+Operations on devnet and mainnet use the operator's RPC provider. Pass `--url <rpc>`, or set `DEVNET_RPC_URL` or `MAINNET_RPC_URL`. There is no default public endpoint. Run the commands shown as `solana`, `npx` or `solana-verify` directly.
+
+## Cluster test runs
+
+`dev.sh anchor-test --cluster <devnet|mainnet>` runs the tests of the local suite against the live deployment. The tests start from the history that the deployment holds. The run includes every spec file outside `tests/fresh/` and `tests/terminal/`. It excludes the tests tagged `@localnet`. Those tests need the owner, change a deployment setting, or call a program that is deployed only on a local validator.
+
+The run first proves its own fixture set for the deployment:
+
+- It proves under a salt that no earlier run used.
+- It proves against the kind tree whose root the deployment stores. Set `PA_KIND_TREE` to the JSON file of that tree, in the format that fixture-gen reads.
+- It proves locally, unless `QUEUE_BASE_URL` is set. Then it sends the proving jobs to the workers queue.
+
+Use a separate funded test wallet (`--wallet`). The wallet must own nothing under test. The run refuses a wallet that holds an owner's role:
+
+- the adapter's stored owner;
+- the upgrade authority of a program, while that authority is not the program's own PDA.
 
 ## The owner
 
-The adapter has one owner, as pa-evm's (OpenZeppelin's OwnableUpgradeable): set by `initialize`, stored in the state account (`PAStateAccount.owner`), and the signer of every owner-only instruction (`upgrade`, `pause`, `unpause`, `update_expiry_config`, `set_kind_tree_root`, `deny_logic_refs`, `transfer_ownership`, `renounce_ownership`; any other signer gets `OwnableUnauthorizedAccount`). `initialize` hands the program's upgrade authority from the deployer to the program's own PDA (seed `upgrade_authority`), so the loader accepts an upgrade only through the program's `upgrade`, for the owner, as a UUPS implementation authorizes its own upgrades. `initialize` announces the owner with `OwnershipTransferred` from the zero key, as OpenZeppelin's Ownable does.
+The adapter has one owner, as pa-evm's adapter has (OpenZeppelin's OwnableUpgradeable). `initialize` sets the owner, and the state account stores it (`PAStateAccount.owner`). The owner signs every owner-only instruction: `upgrade`, `pause`, `unpause`, `update_expiry_config`, `set_kind_tree_root`, `deny_logic_refs`, `transfer_ownership` and `renounce_ownership`. Any other signer gets `OwnableUnauthorizedAccount`.
 
-`transfer_ownership(new_owner)` moves the ownership at once (the zero key is refused, `OwnableInvalidOwner`); `renounce_ownership` gives it up for good: the owner becomes the zero key, and no owner-only instruction, `upgrade` included, can run again. Both emit `OwnershipTransferred`. They are made by hand: no repository command or script changes an authority or closes protocol accounts on a live cluster, and the only builders of those instructions in the repository (`tests/utils/localOnly.ts`) refuse any endpoint but a local validator. The owner constructs and signs the instruction from the IDL.
+`initialize` moves the program's upgrade authority from the deployer to the program's own PDA (seed `upgrade_authority`). After that, the loader accepts an upgrade only through the program's `upgrade` instruction, signed by the owner. A UUPS implementation also authorizes its own upgrades. `initialize` announces the owner with `OwnershipTransferred` from the zero key, as OpenZeppelin's Ownable does.
 
+`transfer_ownership(new_owner)` moves the ownership immediately. It refuses the zero key with `OwnableInvalidOwner`. `renounce_ownership` gives up the ownership permanently: the owner becomes the zero key, and no owner-only instruction can run again, `upgrade` included. Both instructions emit `OwnershipTransferred`.
 
-The owner can replace the program binary, which means it could deploy code that undoes a stop: a stop is only as permanent as the ownership's custody. Current key custody per cluster lives in the deployment record (`docs/DEVNET_DEPLOYMENT.md` for devnet), which is updated after every operation.
+The owner makes these two calls by hand. No repository command or script changes an authority or closes protocol accounts on a live cluster. The only code in the repository that builds those instructions (`tests/utils/localOnly.ts`) refuses every endpoint except a local validator. The owner builds and signs the instruction from the IDL.
+
+The owner can replace the program binary, so the owner can deploy code that reverses a stop. A stop is only as permanent as the custody of the ownership. The deployment record of each cluster gives its current key custody (`docs/DEVNET_DEPLOYMENT.md` for devnet). Update the record after every operation.
 
 ## Deploy and initialize
 
-Prerequisites:
+Prepare these items before you deploy:
 
-1. A funded wallet for the target cluster (per-cluster defaults and the `--wallet` flag: `scripts/ops.sh` usage). `deploy` checks the balance against its own size-based estimate before building and refuses with the amount needed.
-2. The owner, exported as `PA_OWNER` (`export PA_OWNER=<the owner's pubkey>`). `initialize` makes it the owner; there is no safe default.
-3. The RISC Zero verifier router and the selector of the verifier the adapter accepts proofs for, `RISC_ZERO_VERIFIER_ROUTER` and `RISC_ZERO_VERIFIER_SELECTOR` in `env/<cluster>.env`. The build compiles both in, as pa-evm's implementation takes them at construction: an upgrade to a build with another selector moves the deployment to that verifier. The router must route the selector to a verifier it has not paused, or `initialize` refuses it.
-4. Each program's address in `env/<cluster>.env`, and, for a program not yet deployed to the cluster, its keypair's path in the uncommitted `env/<cluster>.keys.env` (`env/README.md`). A deploy refuses a keypair whose address is not the one `env/<cluster>.env` gives the program; a new address is a new line in `env/<cluster>.env`, committed with the deployment record.
+1. A funded wallet for the target cluster. The usage of `scripts/ops.sh` gives the default wallet of each cluster and the `--wallet` flag. Before it builds, `deploy` compares the balance with a fixed estimate. Each program has an estimate, based on the rent for its binary. If the balance is too low, `deploy` stops and shows the amount that it needs.
+2. The owner, exported as `PA_OWNER` (`export PA_OWNER=<the owner's pubkey>`). `initialize` makes this key the owner. There is no safe default.
+3. The RISC Zero verifier router, and the selector of the verifier whose proofs the adapter accepts. Set them as `RISC_ZERO_VERIFIER_ROUTER` and `RISC_ZERO_VERIFIER_SELECTOR` in `env/<cluster>.env`. The build compiles both values in, as pa-evm's implementation takes them at construction. So an upgrade to a build with another selector moves the deployment to that verifier. The router must route the selector to a verifier that the router has not paused. Otherwise, `initialize` refuses it.
+4. The address of each program in `env/<cluster>.env`. If a program is not yet deployed to the cluster, also its keypair path. Put it in the uncommitted file `env/<cluster>.keys.env` (`env/README.md`). A deploy refuses a keypair whose address is not the address that `env/<cluster>.env` gives the program. A new address is a new line in `env/<cluster>.env`. Commit it with the deployment record.
 
-Procedure:
+Then do the procedure:
 
 ```sh
 ./scripts/dev.sh deploy pa --cluster devnet        # or: deploy all; publishes the IDL, stops before init
@@ -33,59 +55,106 @@ Procedure:
 ./scripts/dev.sh status --cluster devnet           # verify: deployed + PAState initialized
 ```
 
-On devnet and mainnet, `deploy pa` publishes the IDL and stops before `initialize`. The program's canonical metadata accounts (Program Metadata program: `idl`, and `security` below) are written only by the program's upgrade authority, which `initialize` hands to the program, so they keep what the deployer writes before `init`.
+On devnet and mainnet, `deploy pa` publishes the IDL and stops before `initialize`. Only the program's upgrade authority can write the program's canonical metadata accounts (Program Metadata program: `idl`, and `security` below). `initialize` gives the upgrade authority to the program. So these accounts keep the data that the deployer writes before `init`.
 
-On localnet, `deploy pa` publishes no IDL and initializes at once.
+On localnet, `deploy pa` publishes no IDL and initializes immediately.
 
-`deploy` and `upgrade` ship each target's deterministic `solana-verify` build (Verified builds, below), made at the cluster's addresses and build configuration (`env/<cluster>.env`) immediately before shipping, and verify that `close_markers_batch` — a development-only instruction that deletes nullifier markers, i.e. replay protection — is absent from its production IDL. Whatever another build left in `target/deploy` is never shipped. Passing `--dev-teardown` opts into the development build, which carries `close_markers_batch`; it is refused on every cluster but localnet, so a live deployment never has an instruction that deletes replay protection.
+### What deploy and upgrade ship
 
-`idl-publish` stores each program's production IDL (`idl-publish pa` or `btf`; both by default) in the program's canonical Program Metadata IDL account on chain, so explorers and generic Anchor clients decode the deployment's instructions and events without out-of-band files. It rebuilds the production IDL (which self-checks that no dev-only instruction leaks into it), writes it through the `@solana-program/program-metadata` library (`client/programMetadata.ts`), then verifies the cluster serves exactly the published file. Its signer must be the program's upgrade authority, so it runs only before `initialize`: `deploy` runs it, and a rerun of `idl-publish` repeats it when that step failed.
+`deploy` and `upgrade` ship the deterministic `solana-verify` build of each target (see Verified builds, below). They make the build immediately before they ship it, at the addresses and build configuration of the cluster (`env/<cluster>.env`). They also check that `close_markers_batch` is not in the production IDL. `close_markers_batch` is a development-only instruction that deletes nullifier markers, that is, the replay protection. They never ship a binary that another build left in `target/deploy`.
 
-The program's display metadata — name, icon, description, project links, and the security contact (`security@anoma.foundation`, same as the EVM PA's `@custom:security-contact`) — lives in `docs/program-metadata.json` and is published to the program-metadata PDA that Solana Explorer reads:
+`--dev-teardown` selects the development build, which contains `close_markers_batch`. Every cluster except localnet refuses this flag. So a live deployment never has an instruction that deletes the replay protection.
+
+### Publish the IDL
+
+`idl-publish` stores the production IDL of each program on chain, in the program's canonical Program Metadata IDL account. Run `idl-publish pa` or `idl-publish btf`; with no target, it publishes both. Explorers and generic Anchor clients then decode the instructions and events of the deployment without files from another source.
+
+The command does these steps:
+
+1. It rebuilds the production IDL. The build checks that no development-only instruction is in it.
+2. It writes the IDL through the `@solana-program/program-metadata` library (`client/programMetadata.ts`).
+3. It verifies that the cluster serves exactly the published file.
+
+The signer must be the program's upgrade authority, so the command runs only before `initialize`. `deploy` runs it. If that step fails, run `idl-publish` again.
+
+### Write the security metadata
+
+`docs/program-metadata.json` holds the display metadata of the program: name, icon, description, project links and the security contact. The security contact is `security@anoma.foundation`, the same as the `@custom:security-contact` of the EVM PA. Publish the file to the program-metadata PDA that Solana Explorer reads:
 
 ```sh
 npx @solana-program/program-metadata@latest write security <PROGRAM_ID> \
   docs/program-metadata.json --rpc <rpc-url> --keypair scripts/devnet-wallet.json
 ```
 
-The write is signed by the program's upgrade authority, before `initialize`. The logo URL is the public Anoma GitHub org avatar: this repository is private, so assets in it (`docs/assets/anoma-logo.jpeg`) are not fetchable by explorers — a publicly served URL is required.
+The program's upgrade authority signs the write, before `initialize`. The logo URL is the avatar of the public Anoma GitHub organization. Use a URL that is served publicly. This repository is private, so explorers cannot fetch the files in it (`docs/assets/anoma-logo.jpeg`).
 
-After a first deployment, update `docs/DEVNET_DEPLOYMENT.md` (or the equivalent record for the cluster) with the program IDs, wallet, router, selector, and date.
+After a first deployment, update `docs/DEVNET_DEPLOYMENT.md`, or the equivalent record for the cluster. Record the program IDs, the wallet, the router, the selector and the date.
 
-To ship new code to an existing deployment: `./scripts/dev.sh upgrade --cluster <c>`, with the owner's wallet. It writes the new binary to a loader buffer the owner holds and calls the program's `upgrade` with it, which hands the buffer to the program's PDA and upgrades through the loader, announcing `Upgraded` with the new code's executable hash (sha256 of the code without trailing zero bytes, what `solana-verify get-program-hash` reports); the command checks that the program then runs that code. While the wallet still holds the upgrade authority (before `initialize`), it upgrades through the loader directly. Upgrading replaces the binary in place; it does not touch PAState, markers, or the initialization parameters. The new code runs from the next slot.
+### Upgrade an existing deployment
+
+To ship new code to an existing deployment, run `./scripts/dev.sh upgrade --cluster <c>` with the owner's wallet. The command does these steps:
+
+1. It writes the new binary to a loader buffer that the owner holds.
+2. It calls the program's `upgrade` with the buffer. `upgrade` gives the buffer to the program's PDA and upgrades the program through the loader.
+3. `upgrade` announces `Upgraded` with the executable hash of the new code. The hash is the sha256 of the code without trailing zero bytes, the value that `solana-verify get-program-hash` reports.
+4. The command checks that the program then runs that code.
+
+While the wallet still holds the upgrade authority (before `initialize`), the command upgrades through the loader directly. An upgrade replaces the binary in place. It does not change PAState, the markers or the initialization parameters. The new code runs from the next slot.
 
 ### Upgrades that change the state layout
 
-`upgrade` replaces code only. The state account (`PAStateAccount`, PDA seed `pa_state`) keeps whatever bytes it had, so a binary whose account layout differs from the deployed one cannot read it. The adapter makes that failure explicit instead of accidental:
+`upgrade` replaces only the code. The state account (`PAStateAccount`, PDA seed `pa_state`) keeps the bytes that it had. A binary whose account layout is different from the deployed layout cannot read it. The adapter makes this failure explicit, so that nothing misreads old bytes:
 
-- Byte 8 of the account data (the first byte after Anchor's discriminator) is the **schema version**, written by `initialize` from `SCHEMA_VERSION` (programs/solana-pa-prototype/src/state.rs, exported in the IDL). It is a layout number and changes only when the layout does.
-- Every instruction that reads the state account refuses it when byte 8 is not the binary's own version, `txdata_init` included. `txdata_write`, `txdata_close`, and `txdata_close_expired` never load `PAStateAccount`, so they keep working against a foreign version regardless of migration status, letting uploaders reclaim rent mid-migration. An upgrade to a layout-changing binary therefore stops the rest of the adapter cold until the account is migrated; nothing misreads old bytes.
-- The refusal surfaces as one of two errors depending on the account's bytes. When the old account still deserializes under the new binary's layout — a version-byte mismatch only — the error is `UnsupportedStateSchema`. When it does not (a re-serialization shorter than an earlier one leaves stale bytes past its end, where a newer layout reads its appended fields), Anchor's `AccountDidNotDeserialize` surfaces first, because account deserialization runs before constraints. Either way the instruction is refused before it runs.
+- Byte 8 of the account data is the **schema version**. It is the first byte after Anchor's discriminator. `initialize` writes it from `SCHEMA_VERSION` (programs/solana-pa-prototype/src/state.rs, exported in the IDL). It is a layout number, and it changes only when the layout changes.
+- Every instruction that reads the state account refuses it when byte 8 is not the binary's own version, `txdata_init` included. `txdata_write`, `txdata_close` and `txdata_close_expired` never load `PAStateAccount`. They continue to work against a different version, whatever the migration status, so uploaders can get their rent back during a migration. An upgrade to a binary that changes the layout therefore stops the rest of the adapter until the account is migrated.
+- The refusal shows one of two errors, which depend on the bytes of the account. If the old account still deserializes under the layout of the new binary, only the version byte is wrong, and the error is `UnsupportedStateSchema`. If it does not deserialize, Anchor's `AccountDidNotDeserialize` comes first, because account deserialization runs before the constraints. For example, a re-serialization shorter than an earlier one leaves stale bytes past its end. A newer layout reads its appended fields from these bytes. In both cases, the instruction is refused before it runs.
 
-A release that changes the layout ships its migration with it, the counterpart of the call pa-evm's owner passes to `upgradeToAndCall`: an instruction run once, right after upgrading the program in place and before any other instruction, signed by whoever held the ownership in the previous build. It declares the state account unchecked (the typed layout cannot read it), requires this program as owner and the previous version at byte 8, parses the previous layout (never reinterpreting its bytes: a shorter re-serialization leaves stale bytes past its end), reallocates the account, and writes the new layout with the new version; the signer pays the rent difference. Only the version byte has a fixed offset (byte 8); a new layout may add, remove or reorder the other fields, which is why the migration parses the previous layout. It announces the new schema version with `Initialized`, as OpenZeppelin's `reinitializer(n)` does.
+A release that changes the layout ships its migration with it. The migration is the counterpart of the call that pa-evm's owner passes to `upgradeToAndCall`. It is an instruction that runs once, directly after the in-place upgrade of the program and before any other instruction. The account that held the ownership in the previous build signs it. The migration does these steps:
 
-This build reads schema version 5, the layout the deployed builds write, so it ships no migration. The upgrade path is tested from the build deployed before it: `tests/upgrade/<program>.ts`, on a validator of its own that loads the build in `tests/fixtures/previous/` (its `mock/` for the mock suite).
+1. It declares the state account unchecked, because the typed layout cannot read it.
+2. It requires this program as the owner of the account, and the previous version at byte 8.
+3. It parses the previous layout. It never reinterprets the bytes, because a shorter re-serialization leaves stale bytes past its end.
+4. It reallocates the account. The signer pays the difference in rent.
+5. It writes the new layout with the new version.
+6. It announces the new schema version with `Initialized`, as OpenZeppelin's `reinitializer(n)` does.
 
-When a release must ship together with new builds of the deployment's forwarders, keep settlement paused (`pause`) from the first upgrade to the last. Pause from a checkout of the release the deployment runs: a release that changes the layout has scripts that read the state account in the layout its migration writes.
+Only the version byte has a fixed offset (byte 8). A new layout can add, remove or reorder the other fields, so the migration must parse the previous layout.
 
-This covers the state account only. A change to the commitment tree itself (hash, arity, leaf encoding) or to the marker PDA seeds invalidates the existing tree and marker addresses, and no in-place migration recovers that: it is a fresh deployment plus a bulk copy of roots and nullifiers.
+This build reads schema version 5, the layout that the deployed builds write, so it ships no migration. Tests check the upgrade path from the build that was deployed before this build: `tests/upgrade/<program>.ts`. Each test runs on its own validator, which loads the build in `tests/fixtures/previous/` (its `mock/` directory for the mock suite).
 
-The development build's `dev_set_schema_version` instruction exists only to test the refusal; the release build asserts it is absent, alongside `close_markers_batch`.
+If a release must ship together with new builds of the deployment's forwarders, keep settlement paused (`pause`) from the first upgrade to the last. Pause from a checkout of the release that the deployment runs. The scripts of a release that changes the layout read the state account in the layout that its migration writes.
+
+These rules cover only the state account. Two kinds of change make the existing tree and marker addresses invalid:
+
+- a change to the commitment tree itself (hash, arity, leaf encoding);
+- a change to the seeds of the marker PDAs. No in-place migration can recover from this. It needs a fresh deployment and a bulk copy of the roots and nullifiers.
+
+The development build's `dev_set_schema_version` instruction exists only to test the refusal. The release build checks that this instruction is absent, together with `close_markers_batch`.
 
 ### Verified (reproducible) builds
 
-Every program `deploy` and `upgrade` ship is the deterministic `solana-verify` Docker build, so the on-chain bytes are checkable against this repo:
+`deploy` and `upgrade` ship only the deterministic `solana-verify` Docker build of each program. So anyone can check the on-chain bytes against this repository:
 
 ```sh
 ./scripts/dev.sh verify-build --cluster devnet      # build + compare against deployed
 ./scripts/dev.sh upgrade pa --cluster devnet        # build again + ship that build
 ```
 
-The deterministic build needs solana-verify 0.5.2 (`cargo install solana-verify --version 0.5.2 --locked`). It builds with the pinned image (`[workspace.metadata.cli]` in `Cargo.toml` selects it — keep it in lockstep with `flake.nix`) for SBPF v3, the architecture every build of these programs targets. `verify-build` builds only the PA, and fails loudly if the deployed program doesn't match; it reads the deployed program at confirmed commitment, so it runs straight after an upgrade. `upgrade-check`, which CI runs, initializes the harness's deterministic build of the PA (which `harness-programs --check` holds to the source) on a fresh local validator, upgrades it through its own `upgrade` as on a live cluster, and requires the result to be that build. The upgrade script requires the program to run the buffer's code afterwards, so an upgrade that ships anything but the deterministic build fails CI. To validate the build behaviorally before shipping, with the `PA_*` initialization variables exported: `dev.sh validator` (backgrounded), `dev.sh deploy --cluster localnet`, `dev.sh anchor-test --cluster localnet` (which runs against the validator already running).
+The deterministic build needs solana-verify 0.5.2 (`cargo install solana-verify --version 0.5.2 --locked`). It uses the pinned image, which `[workspace.metadata.cli]` in `Cargo.toml` selects. Keep the image the same as the one in `flake.nix`. The build targets SBPF v3, the architecture of every build of these programs.
 
-The integration-test harness ships the deterministic builds of the four programs it loads, the PA, the mock verifier, the test forwarder and the block-time forwarder (`HARNESS_PROGRAMS` in `scripts/ops.sh`), at the local addresses (`crates/integration-test/programs/`), so a repository pinning the harness runs exactly the programs of the tag it pins. A change to any of these programs' source changes its build: rewrite the copies in the same change with `./scripts/dev.sh harness-programs`, which CI's Harness Programs job checks (`harness-programs --check`).
+`verify-build` builds only the PA. If the deployed program does not match, it fails with an error. It reads the deployed program at confirmed commitment, so you can run it directly after an upgrade.
 
-The deployment is then reproduced and checked with:
+CI runs `upgrade-check`. This command uses the harness's deterministic build of the PA, which `harness-programs --check` keeps equal to the source. It initializes that build on a fresh local validator, and upgrades it through its own `upgrade`, as on a live cluster. Then it requires the result to be that build. The upgrade script requires the program to run the code of the buffer after the upgrade. So CI fails if an upgrade ships a binary that is not the deterministic build.
+
+To test the build on a local validator before you ship it, export the `PA_*` initialization variables. Then run these commands:
+
+1. `dev.sh validator`, in the background.
+2. `dev.sh deploy --cluster localnet`.
+3. `dev.sh anchor-test --cluster localnet`, which runs against the validator that is already running.
+
+The integration-test harness ships the deterministic builds of the four programs that it loads, at the local addresses (`crates/integration-test/programs/`). The programs are the PA, the mock verifier, the test forwarder and the block-time forwarder (`HARNESS_PROGRAMS` in `scripts/ops.sh`). So a repository that pins the harness runs exactly the programs of the tag that it pins. A change to the source of any of these programs changes its build. Write the copies again in the same change with `./scripts/dev.sh harness-programs`. CI's Harness Programs job checks them (`harness-programs --check`).
+
+Then reproduce and check the deployment with this command:
 
 ```sh
 solana-verify verify-from-repo -u <rpc> --program-id <PROGRAM_ID> \
@@ -93,65 +162,91 @@ solana-verify verify-from-repo -u <rpc> --program-id <PROGRAM_ID> \
   --library-name protocol_adapter --arch v3
 ```
 
-**Reach depends on repo visibility.** This repository is private, so today only people with read access (their git credentials satisfy the clone) can run the check; the on-chain verification PDA points at a repo outsiders cannot fetch. The explorer "Verified" badge requires more on both axes: the OtterSec remote API serves mainnet only, and its worker must be able to clone the repo — i.e. the source (at least at the recorded commit) must be public. A mainnet deployment that should carry the badge therefore requires opening the source; that is a product decision, not an operational step.
+**Who can run the check depends on the visibility of the repository.** This repository is private. So only people with read access can run the check, because their git credentials let them clone it. The on-chain verification PDA points at a repository that other people cannot fetch.
+
+The "Verified" badge of the explorer has two more requirements. The OtterSec remote API serves only mainnet. Its worker must also be able to clone the repository, so the source must be public, at least at the recorded commit. So a mainnet deployment can get the badge only if the source is open. This is a product decision, not an operational step.
 
 ## The logic-ref denylists
 
-The owner adds logic refs to two denylists, as pa-evm's owner does with `denyLogicRefs`: one for consumed resources and one for created resources. From that slot on, no settlement consumes a resource whose logic ref is on the first, or creates one whose logic ref is on the second (`ResourceWithDeniedLogicRef`). A logic ref on the created side only is deprecated: transactions still consume its resources, so their holders can move out of it, but none creates new ones; deprecate a logic ref only once no application creates its resources any more. A logic ref on both is denied, the per-logic kill switch for a compromised resource logic, short of stopping the whole adapter.
+The owner adds logic refs to two denylists, as pa-evm's owner does with `denyLogicRefs`. One denylist is for consumed resources, and one is for created resources. From that slot on, a settlement fails with `ResourceWithDeniedLogicRef` if it consumes a resource whose logic ref is on the first list. It also fails if it creates a resource whose logic ref is on the second list.
+
+A logic ref on the created list only is deprecated. Transactions still consume its resources, so their holders can move their value out of it, but no transaction creates new resources with it. Deprecate a logic ref only when no application creates its resources any more. A logic ref on both lists is denied. This stops a compromised resource logic without a stop of the whole adapter.
 
 ```sh
 PA_DENIED_LOGIC_REFS=<hex, 32 bytes>:created ./scripts/dev.sh deny-logic-refs --cluster <c>                       # deprecate (owner wallet)
 PA_DENIED_LOGIC_REFS=<hex, 32 bytes>:consumed,<hex, 32 bytes>:created ./scripts/dev.sh deny-logic-refs --cluster <c>   # deny
 ```
 
-Each comma-separated entry names a logic ref and the denylist it goes on, as pa-evm's `(logicRef, consumed)` pairs. The zero ref and a ref already on its denylist are rejected, and then no entry of that call is added; an entry cannot be removed. The denylists are part of the state account (`denied_consumed_logic_refs`, `denied_created_logic_refs`), which grows by 32 bytes per entry at the owner's expense, and each entry emits `LogicRefDenied`.
+Each comma-separated entry names a logic ref and its denylist, as pa-evm's `(logicRef, consumed)` pairs do. The instruction rejects the zero ref and a ref that is already on its denylist. In that case, it adds no entry of that call. You cannot remove an entry. Each entry emits `LogicRefDenied`.
+
+The denylists are part of the state account (`denied_consumed_logic_refs`, `denied_created_logic_refs`). The account grows by 32 bytes for each entry, and the owner pays for it.
 
 ## The kind tree
 
-The PA stores the Merkle root of a kind tree, and settles a transaction proven against that tree or against the empty one, as pa-evm's `_isKindTreeRootAccepted`: the empty tree merges no kinds, so what balances under it balances under any tree. A transaction proven against any other tree is refused (`UnacceptedKindTreeRoot`) before its proofs are verified. `initialize` installs the empty tree's root (`cc1d2f83…`, the tree's padding leaf; fixture-gen's committed `kind_tree.json` is that tree) and emits `KindTreeRootUpdated` with it, as pa-evm's initializer does; the owner replaces it in place, as the EVM adapter's owner does with `setKindTreeRoot`:
+The PA stores the Merkle root of a kind tree. It settles a transaction that is proven against that tree or against the empty tree, as pa-evm's `_isKindTreeRootAccepted` does. The empty tree merges no kinds, so a transaction that balances under it balances under any tree. The PA refuses a transaction that is proven against any other tree (`UnacceptedKindTreeRoot`), before it verifies the proofs.
+
+`initialize` installs the root of the empty tree (`cc1d2f83…`, the padding leaf of the tree). fixture-gen's committed `kind_tree.json` is that tree. `initialize` emits `KindTreeRootUpdated` with this root, as pa-evm's initializer does. The owner replaces the root in place, as the EVM adapter's owner does with `setKindTreeRoot`:
 
 ```sh
 PA_KIND_TREE_ROOT=<hex, 32 bytes> ./scripts/dev.sh set-kind-tree-root --cluster <c>   # owner wallet
 ```
 
-The instruction rejects a zero root and emits `KindTreeRootUpdated` with the new value, as pa-evm's `setKindTreeRoot` does. From that slot on, transactions proven against the previous tree are refused (`UnacceptedKindTreeRoot`), unless it is the empty one, so provers must load the new tree before it is installed. The generated Solana trees and their roots come from anoma/risc0-kind-trees (`crates/kind-trees/data/generated/<environment>/roots.json`, keyed `solana:<genesis hash prefix>`; anoma/dos-pm#61).
+The instruction rejects a zero root. It emits `KindTreeRootUpdated` with the new value, as pa-evm's `setKindTreeRoot` does. From that slot on, the PA refuses transactions that are proven against the previous tree (`UnacceptedKindTreeRoot`), unless the previous tree is the empty tree. So provers must load the new tree before the owner installs it.
+
+The generated Solana trees and their roots come from anoma/risc0-kind-trees (`crates/kind-trees/data/generated/<environment>/roots.json`, keyed `solana:<genesis hash prefix>`; anoma/dos-pm#61).
 
 ## Pausing
 
-A pause halts settlement, as pa-evm's owner does with `pause()`: for a suspected vulnerability, or while an upgrade that fixes one is prepared. `unpause` resumes it, as pa-evm's `unpause()` does.
+A pause stops settlement, as pa-evm's owner does with `pause()`. Pause for a suspected vulnerability, or while you prepare an upgrade that fixes one. `unpause` starts settlement again, as pa-evm's `unpause()` does.
 
 ```sh
 ./scripts/dev.sh pause --cluster devnet     # owner wallet
 ./scripts/dev.sh unpause --cluster devnet   # owner wallet
 ```
 
-Both are owner-only. `pause` is refused while already paused (`EnforcedPause`) and `unpause` while not paused (`ExpectedPause`), as OpenZeppelin's Pausable refuses them; each emits `Paused` / `Unpaused` with the signer, as `Paused(account)` / `Unpaused(account)` do. The commands are idempotent: they do nothing when the adapter is already in the requested state.
+Both instructions are owner-only. `pause` is refused while the adapter is already paused (`EnforcedPause`). `unpause` is refused while it is not paused (`ExpectedPause`). OpenZeppelin's Pausable refuses them in the same way. Each emits `Paused` or `Unpaused` with the signer, as `Paused(account)` and `Unpaused(account)` do. The commands are idempotent: they do nothing when the adapter is already in the requested state.
 
-What pauses: `execute` and `execute_from_txdata` reject every transaction with `EnforcedPause`. Those are the only two instructions gated on the flag, as `execute` is pa-evm's only `whenNotPaused` function.
+A pause stops two instructions: `execute` and `execute_from_txdata` reject every transaction with `EnforcedPause`. They are the only instructions that check the flag, as `execute` is the only `whenNotPaused` function of pa-evm.
 
-What keeps working: everything else. All accounts (PAState, the commitment tree, nullifier and root markers) remain on chain and readable. Transaction-data upload accounts can still be closed and their rent reclaimed by their owners. Expiry configuration, the kind tree root, the denylist, upgrades, and moving the ownership still function.
+Everything else continues to work:
 
-A pause is as permanent as the ownership's custody: the owner can unpause. To make it permanent, finish with the Sunsetting steps below.
+- All accounts (PAState, the commitment tree, the nullifier and root markers) stay on chain and readable.
+- The authority of a transaction-data upload account can still close it and get its rent back.
+- The expiry configuration, the kind tree root, the denylist, upgrades and transfers of the ownership continue to work.
 
-### The second kill switch: the verifier
+The owner can unpause, so a pause is only as permanent as the custody of the ownership. To make it permanent, complete the Sunsetting steps below.
 
-Settlement also depends on RISC0's verifier router (the build's `RISC_ZERO_VERIFIER_ROUTER`). The router keeps its own per-verifier emergency stop, checked inside the router during the verification call — the PA does not check it and cannot: a failed cross-program invocation aborts the whole transaction, so the PA never sees the error to translate it. As in pa-evm V2, the adapter reports the two separately: `PAStateAccount.paused` is its own pause, and the `risc_zero_verifier_paused` view (read by simulation, as pa-evm's `riscZeroVerifierPaused()`) reads the router's verifier entry for the deployment's selector. `initialize` refuses a verifier the router has already paused (`RiscZeroVerifierPaused`), as pa-evm's initializer does.
+### The verifier router's emergency stop
 
-Diagnosis is by transaction logs: a router-side stop shows the router program's own `SelectorDeactivated` error in the failed transaction's logs, clearly distinct from a proof failure. Whether anyone outside this project can trip that switch depends on who owns the router deployment — the current owner is in the cluster's deployment record.
+Settlement also depends on the RISC0 verifier router (the build's `RISC_ZERO_VERIFIER_ROUTER`). The router has its own emergency stop for each verifier. The router checks it inside the verification call. The PA does not check it, and it cannot. A failed cross-program invocation stops the whole transaction, so the PA never gets the error to translate it.
+
+As in pa-evm V2, the adapter reports the two stops separately:
+
+- `PAStateAccount.paused` is the adapter's own pause.
+- The `risc_zero_verifier_paused` view reads the router's verifier entry for the deployment's selector. Read it by simulation, as pa-evm's `riscZeroVerifierPaused()`.
+
+`initialize` refuses a verifier that the router has already paused (`RiscZeroVerifierPaused`), as pa-evm's initializer does.
+
+To find which stop failed a transaction, read its logs. A stop in the router shows the router program's own `SelectorDeactivated` error in the logs of the failed transaction. A proof failure shows a different error. Whether people outside this project can activate the router's stop depends on who owns the router deployment. The deployment record of the cluster gives the current owner.
 
 ## Recovery
 
-A pause is recovered in place: fix the code if needed (`upgrade`, then any migration), then `unpause`, as pa-evm's owner does with `upgradeToAndCall` and `unpause()`. The tree, markers and every resource stay valid.
+Recover from a pause in place. Fix the code if necessary (`upgrade`, then any migration), then run `unpause`. pa-evm's owner does the same with `upgradeToAndCall` and `unpause()`. The tree, the markers and every resource stay valid.
 
-When the deployment itself cannot be trusted any more, recovery is migration to a new deployment: deploy a fresh PA under a new program ID (new keypair), initialize it, and have applications re-establish their state against the new deployment's empty commitment tree. The old deployment's tree, markers, and history remain on chain and readable, so nothing about the old state is lost as evidence — but resources committed to the old tree cannot be settled in the new one, and value they represent must be recovered at the application layer (each application proves what it owned in the old tree and re-issues it in the new one, under whatever policy its owners decide).
+If you cannot trust the deployment itself any more, recover by migration to a new deployment:
 
-The PAState account can never be re-initialized. This is deliberate: the account address derives from a fixed seed, so re-initializing would resurrect old nullifier-marker addresses and let previously spent notes spend again.
+1. Deploy a fresh PA under a new program ID (new keypair).
+2. Initialize it.
+3. Each application then makes its state again against the empty commitment tree of the new deployment.
+
+The tree, markers and history of the old deployment stay on chain and readable, so the old state stays available as evidence. But resources that are committed to the old tree cannot settle in the new tree. Each application must recover the value of those resources itself. It proves what it owned in the old tree and issues it again in the new tree, under the policy that its owners decide.
+
+The PAState account can never be initialized again. This is intentional. The account address comes from a fixed seed, so a second initialization would make the old nullifier-marker addresses valid again. Then previously spent notes could be spent again.
 
 ## Sunsetting
 
-Permanent retirement, as pa-evm's owner retires its adapter, in order:
+To retire the adapter permanently, as pa-evm's owner retires its adapter, do these steps in order:
 
-1. **Pause settlement.** `./scripts/dev.sh pause --cluster <c>`.
-2. **Marker rent stays.** Nullifier and root markers are replay protection; no build deployed to a live cluster has an instruction that deletes them, so their rent is abandoned by design.
-3. **Renounce the ownership, by hand** (The owner). No one can unpause, upgrade or reconfigure the adapter again. The paused program stays on chain and its state stays readable at its original addresses; its upgrade authority remains the program's PDA, which only `upgrade` could use, so the program can no longer be closed either.
-
+1. **Pause settlement.** Run `./scripts/dev.sh pause --cluster <c>`.
+2. **Leave the marker rent.** Nullifier and root markers are replay protection. No build deployed to a live cluster has an instruction that deletes them, so their rent stays locked. This is intentional.
+3. **Renounce the ownership, by hand** (see The owner). After this, no one can unpause, upgrade or reconfigure the adapter. The paused program stays on chain, and its state stays readable at its original addresses. Its upgrade authority stays the program's PDA, which only `upgrade` could use. So nobody can close the program either.
