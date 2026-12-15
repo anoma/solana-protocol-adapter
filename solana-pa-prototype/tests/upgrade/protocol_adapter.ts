@@ -97,7 +97,7 @@ describe("protocol-adapter (upgraded in place from the deployed build)", () => {
     await sendSettlementV1(provider, [settle], [authority]);
     await previous.methods
       .txdataClose(uploadId)
-      .accountsPartial({ txData, authority: authority.publicKey, refund: authority.publicKey })
+      .accountsPartial({ txData, authority: authority.publicKey })
       .signers([authority])
       .rpc();
     await denyLogicRefs(previous as any, wallet, [

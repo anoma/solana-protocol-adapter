@@ -50,7 +50,7 @@ The script does these steps:
 
 The integration suite runs in one of two proof modes:
 
-- **real** (default): The fixtures carry Groth16 aggregation proofs (selector `0x73c457ba`). The RISC0 Groth16 verifier, copied from devnet, verifies them on chain. To regenerate them, you must do full proving, which needs hours of CPU for the set and a container runtime: `./scripts/dev.sh regen-fixtures real`.
+- **real** (default): The fixtures carry Groth16 aggregation proofs (selector `0xe71e6620`). The RISC0 Groth16 verifier, copied from devnet, verifies them on chain. To regenerate them, you must do full proving, which needs hours of CPU for the set and a container runtime: `./scripts/dev.sh regen-fixtures real`.
 - **mock** (`./scripts/dev.sh anchor-test --mode mock`, or `PA_TEST_MODE=mock`): The fixtures carry mock seals (selector `0xffffffff`). Only the `mock-verifier` program accepts them, and that program exists only on localnet. At genesis, a synthetic `VerifierEntry` account of the validator registers `mock-verifier` in the RISC0 router. The transactions are byte-identical to the real fixtures, except for the seal. Generation executes the circuits without proving and takes seconds: `./scripts/dev.sh regen-fixtures mock`.
 
 The adapter program is identical in both modes. Each deployment pins one verifier selector at `initialize`. Thus a deployment that pins the Groth16 selector never accepts mock seals.
@@ -558,7 +558,7 @@ A spend through a Merkle path depends on the tree that the deployment holds when
   "format": "solana-protocol-adapter:Transaction(borsh)",
   "aggregation_strategy": "batch",
   "aggregation_proof_type": "groth16",
-  "selector": "0x73c457ba",
+  "selector": "0xe71e6620",
   "tx_b64": "<base64 of the Borsh-encoded adapter Transaction>",
   "tx_tampered_b64": "<base64 of a tampered clone's encoding>",
   "consumed_nullifiers_b64": ["<base64>", ...],
@@ -594,9 +594,9 @@ The local validator and the tests never use the network. `devnet-programs/` hold
 | Address | Account |
 |---|---|
 | `BetEAE4npinksQBxvqUN1KkCVjYFJywWao45MSWtp5yg` | Verifier router program |
-| `2Yfa83Lzbn71ie3J1KQRiNQz1qHnvVm8gkBCpXZQ7ajD` | Groth16 verifier program |
+| `5RrWAZFxm9biQ1PxD6azhevG2popHEC3gDJnZ4YoK1Ba` | Groth16 verifier program (risc0 3.1.0) |
 | `9ZJmYSYaYq38GfwQMsEw5gkzfr94Vbzw6Nv53yQuCv2S` | Router PDA (initialized state) |
-| `4ktbrXwBXZMoND5qb3J6abS1m8KqwUtCjjDBebJ4vqey` | Verifier entry PDA (Groth16 selector registered) |
+| `EJEySCEHPgGS1AEz54e2b3SqSzcDJtMuZAbvnSiPJRoS` | Verifier entry PDA (selector `0xe71e6620` registered) |
 
 ### A Local Validator With the Programs
 
