@@ -36,22 +36,18 @@ ANCHOR_WALLET_PATH="${ANCHOR_WALLET:-$HOME/.config/solana/id.json}"
 # replaces them.
 # The router is the one the adapter compiles in (RISC_ZERO_VERIFIER_ROUTER,
 # env/localnet.env); its entry for RISC_ZERO_VERIFIER_SELECTOR names the
-# risc0 3.1.0 verifier. The risc0 3.0.0 verifier and its entry stay for the
-# previous adapter build, which tests/upgrade/ settles a proof for before
-# upgrading it.
+# risc0 3.1.0 verifier.
 VERIFIER_ROUTER="$(sed -n 's/^RISC_ZERO_VERIFIER_ROUTER=//p' "${PROJECT_DIR}/env/localnet.env")"
 if [[ -z "$VERIFIER_ROUTER" ]]; then
   echo "❌ ${PROJECT_DIR}/env/localnet.env names no RISC_ZERO_VERIFIER_ROUTER." >&2
   exit 1
 fi
 GROTH16_VERIFIER="5RrWAZFxm9biQ1PxD6azhevG2popHEC3gDJnZ4YoK1Ba"
-GROTH16_VERIFIER_V3_0="2Yfa83Lzbn71ie3J1KQRiNQz1qHnvVm8gkBCpXZQ7ajD"
 ROUTER_PDA="9ZJmYSYaYq38GfwQMsEw5gkzfr94Vbzw6Nv53yQuCv2S"
 VERIFIER_ENTRY_PDA="EJEySCEHPgGS1AEz54e2b3SqSzcDJtMuZAbvnSiPJRoS"
-VERIFIER_ENTRY_PDA_V3_0="4ktbrXwBXZMoND5qb3J6abS1m8KqwUtCjjDBebJ4vqey"
 PROGRAM_METADATA="ProgM6JCCvbYkfKqJYHePx4xxSUSqJp7rh8Lyv7nk7S"
-DEVNET_CLONE_PROGRAMS=("$VERIFIER_ROUTER" "$GROTH16_VERIFIER" "$GROTH16_VERIFIER_V3_0" "$PROGRAM_METADATA")
-DEVNET_CLONE_ACCOUNTS=("$ROUTER_PDA" "$VERIFIER_ENTRY_PDA" "$VERIFIER_ENTRY_PDA_V3_0")
+DEVNET_CLONE_PROGRAMS=("$VERIFIER_ROUTER" "$GROTH16_VERIFIER" "$PROGRAM_METADATA")
+DEVNET_CLONE_ACCOUNTS=("$ROUTER_PDA" "$VERIFIER_ENTRY_PDA")
 DEVNET_CLONE_DIR="${PROJECT_DIR}/devnet-programs"
 # Selector the synthetic genesis VerifierEntry registers the localnet
 # mock verifier under (risc0 fake-receipt convention); a mock-proof build

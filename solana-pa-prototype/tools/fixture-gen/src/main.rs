@@ -77,7 +77,7 @@ struct Fixture {
     aggregation_strategy: &'static str,
     aggregation_proof_type: &'static str,
     /// Groth16 verifier selector extracted from the proof's verifier_parameters.
-    /// Format: "0x" + 4-byte hex (e.g., "0x73c457ba").
+    /// Format: "0x" + 4-byte hex (e.g., "0xe71e6620").
     selector: String,
     tx_b64: String,
     /// The transaction with one resource's tag changed, its structure kept.
