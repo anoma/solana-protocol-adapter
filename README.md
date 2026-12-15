@@ -1,6 +1,6 @@
 # Solana Protocol Adapter
 
-Port of the [EVM Protocol Adapter V2](https://github.com/anoma/pa-evm/tree/next) to Solana, using the RISC0 proving backend.
+This repository holds the Solana port of the [EVM Protocol Adapter V2](https://github.com/anoma/pa-evm/tree/next). It uses the RISC0 proving backend.
 
 ## Repository Structure
 
@@ -16,16 +16,16 @@ solana-protocol-adapter/
     └── docs/                # OPERATIONS.md (runbook), INTEGRATION.md (clients and indexers)
 ```
 
-The RISC0 verifier programs are not built here: the test tooling copies the deployed verifier router, the Groth16 verifier and their state accounts from devnet.
+This repository does not build the RISC0 verifier programs. The test tooling copies them from devnet: the deployed verifier router, the Groth16 verifier and their state accounts.
 
 ## Local Development Setup
 
 ### Prerequisites
 
-- Nix with flakes enabled (`nix --version`)
-- Supported host platforms for the pinned Agave toolchain: `x86_64-linux`, `x86_64-darwin`, `aarch64-darwin`
+- Nix with flakes enabled (`nix --version`).
+- A host platform that the pinned Agave toolchain supports: `x86_64-linux`, `x86_64-darwin` or `aarch64-darwin`.
 
-### Quick Start
+### Run the Integration Suite
 
 ```bash
 # Clone the repository
@@ -36,60 +36,53 @@ cd solana-protocol-adapter/solana-pa-prototype
 ./scripts/dev.sh anchor-test
 ```
 
-The script:
-1. Builds the programs at the addresses in `env/localnet.env`.
-2. Starts one validator with the programs, the devnet verifier stack and Program Metadata program (the committed copy in `devnet-programs/`) loaded at genesis, and runs every spec file under `tests/` against it, so the deployment builds up as much history as the suite makes: first `tests/fresh/` (initialization, which only works on a fresh deployment), then every other file, each building on whatever state it finds, then `tests/terminal/` in numbered order (denials, marker teardown, the renounced ownership: changes no later test could run after).
+The script does these steps:
+
+1. It builds the programs at the addresses in `env/localnet.env`.
+2. It starts one validator. At genesis, the validator loads the programs, the devnet verifier stack and the Program Metadata program. The devnet programs come from the committed copy in `devnet-programs/`.
+3. It runs the spec files under `tests/` (except `tests/utils/`) against that one validator. Thus the deployment collects all the history that the suite makes.
+4. It runs `tests/fresh/` first. These files work only on a fresh deployment, for example the initialization tests.
+5. It runs every other file next. Each file builds on the state that it finds.
+6. It runs `tests/terminal/` last, in numbered order. These files make changes after which no later test can run: denials, marker teardown and the renounced ownership.
+7. It runs each upgrade-path file (`tests/upgrade/<program>.ts`) on a validator of its own. That validator starts on the previous build of the program.
 
 ### Proof Modes
 
 The integration suite runs in one of two proof modes:
 
-- **real** (default): fixtures carry Groth16 aggregation proofs (selector
-  `0x73c457ba`), verified on-chain by the devnet-copied RISC0 Groth16
-  verifier. Regenerating them requires full proving (hours of CPU for the
-  set, and a container runtime): `./scripts/dev.sh regen-fixtures real`.
-- **mock** (`./scripts/dev.sh anchor-test --mode mock`, or
-  `PA_TEST_MODE=mock`): fixtures carry mock seals (selector `0xffffffff`)
-  accepted only by the localnet-only
-  `mock-verifier` program, which the validator's synthetic `VerifierEntry`
-  account registers in the RISC0 router at genesis. The transactions are
-  byte-identical to the real fixtures except the seal; generation executes
-  the circuits without proving and takes seconds:
-  `./scripts/dev.sh regen-fixtures mock`.
+- **real** (default): The fixtures carry Groth16 aggregation proofs (selector `0x73c457ba`). The RISC0 Groth16 verifier, copied from devnet, verifies them on chain. To regenerate them, you must do full proving, which needs hours of CPU for the set and a container runtime: `./scripts/dev.sh regen-fixtures real`.
+- **mock** (`./scripts/dev.sh anchor-test --mode mock`, or `PA_TEST_MODE=mock`): The fixtures carry mock seals (selector `0xffffffff`). Only the `mock-verifier` program accepts them, and that program exists only on localnet. At genesis, a synthetic `VerifierEntry` account of the validator registers `mock-verifier` in the RISC0 router. The transactions are byte-identical to the real fixtures, except for the seal. Generation executes the circuits without proving and takes seconds: `./scripts/dev.sh regen-fixtures mock`.
 
-The adapter program is identical in both modes: each deployment pins one
-verifier selector at `initialize`, so a deployment pinned to the Groth16
-selector never accepts mock seals. `regen-fixtures` regenerates the complete
-set for one mode sequentially (`scripts/regen-fixtures.sh` is the single copy
-of the recipe); `./scripts/dev.sh gen-fixtures <shape> [options] OUT` is the
-entry point for one fixture.
+The adapter program is identical in both modes. Each deployment pins one verifier selector at `initialize`. Thus a deployment that pins the Groth16 selector never accepts mock seals.
+
+`regen-fixtures` regenerates the complete set of one mode, one fixture after the other. `scripts/regen-fixtures.sh` is the single copy of the recipe. To generate one fixture, use `./scripts/dev.sh gen-fixtures <shape> [options] OUT`.
 
 ### Available Commands
 
 | Command | Description |
 |---------|-------------|
-| `./scripts/dev.sh anchor-test [--mode mock] [spec file...]` | Build the programs and run the integration suite on one validator; spec files restrict the run |
+| `./scripts/dev.sh anchor-test [--mode mock] [spec file...]` | Build the programs and run the integration suite on one validator. Spec files restrict the run to them |
 | `./scripts/dev.sh test` | Run the Rust unit tests |
 | `./scripts/dev.sh fmt` / `clippy` | Format check / lints with CI's flags |
 | `./scripts/dev.sh anchor-build` | Development build of the programs (dev-teardown enabled) |
-| `./scripts/dev.sh release-build` | Production build (verifies dev-only instructions are absent) |
+| `./scripts/dev.sh release-build` | Production build (verifies that dev-only instructions are absent) |
 | `./scripts/dev.sh validator` | Start a local validator with the devnet programs (verifier stack, Program Metadata), without the workspace programs |
 | `./scripts/dev.sh validator-deploy` | Build, start a validator with every program loaded at genesis, and keep it running for external clients |
-| `./scripts/dev.sh gen-fixtures` / `regen-fixtures` | Fixture generation |
+| `./scripts/dev.sh gen-fixtures` / `regen-fixtures` | Generate one fixture / regenerate the complete set of one proof mode |
 | `./scripts/dev.sh fixture-gen-lint` / `fixture-gen-test` | fixture-gen's format check and clippy / its tests with pa-testkit's mock prover (circuits checked natively, nothing is proven), as CI's Fixture Gen job runs them (`dev.sh clippy` runs `fixture-gen-lint` too) |
 | `./scripts/dev.sh harness-lint` | The integration-test harness's format check and clippy, as CI's Harness job runs them (`dev.sh clippy` runs it too) |
-| `./scripts/dev.sh harness-test [--e2e]` | The integration-test harness's tests on surfpool, and its e2e environment's unit tests; with `--e2e`, its e2e cases with real proofs, on surfpool (`E2E_RUNTIME=devnet` on a fork of devnet, `DEVNET_RPC_URL`), in release mode, proven by the queue (`QUEUE_BASE_URL`, `QUEUE_AUTH_TOKEN`) or with `E2E_PROVER=local` on this machine. The suite refuses `E2E_RUNTIME=cluster`, which runs only a consumer's explicit settlement e2e tests (the forwarder's wrap, transfer and unwrap) |
-| `./scripts/dev.sh upgrade-check` | On a fresh local validator, initialize the PA and upgrade it through its own `upgrade`; require the result to be the deterministic build |
-| `./scripts/dev.sh harness-programs [--check]` | Write the harness's program binaries (the deterministic builds); `--check` fails when the committed ones are not |
-| `./scripts/dev.sh idl-write` / `idl-check` | Write the production IDLs: the adapter's to `solana-pa-prototype/idl/protocol_adapter.json` (the IDL every release tag holds) and the test forwarder's to `crates/integration-test/idls/test_forwarder.json` (the harness's bindings of it); `idl-check` fails when a committed file is not a fresh production build's IDL (CI runs it) |
-| `./scripts/dev.sh ops-flags-test` | Check that `scripts/ops.sh` refuses every flag and argument a command does not take and accepts the ones it does (no build, no network; CI runs it) |
-| `./scripts/dev.sh lock-check` / `lock-sync` | Check that each Cargo.lock is its manifests' resolution and the lockfiles agree on shared dependencies / re-lock them to the manifests |
-| `./scripts/dev.sh lockfiles-test` | Check that the node modules install and the deterministic build refuse a `yarn.lock` or `Cargo.lock` their manifests disagree with, and leave it unchanged (no network; CI runs it) |
-| `./scripts/dev.sh update-deps` | Regenerate `yarn.lock`, the only command that changes it (every other command installs it as committed and fails when it cannot) |
+| `./scripts/dev.sh harness-test [--e2e]` | The integration-test harness's tests on surfpool, and the unit tests of its e2e environment. With `--e2e`: its e2e cases with real proofs, on surfpool (`E2E_RUNTIME=devnet` on a fork of devnet, `DEVNET_RPC_URL`), in release mode. The queue proves them (`QUEUE_BASE_URL`, `QUEUE_AUTH_TOKEN`), or this machine proves them with `E2E_PROVER=local`. The suite refuses `E2E_RUNTIME=cluster`, which runs only the explicit settlement e2e tests of a consumer (the forwarder's wrap, transfer and unwrap) |
+| `./scripts/dev.sh upgrade-check` | On a fresh local validator, initialize the PA and upgrade it through its own `upgrade`. Require the result to be the deterministic build |
+| `./scripts/dev.sh harness-programs [--check]` | Write the harness's program binaries (the deterministic builds). `--check` fails when the committed binaries are not these builds |
+| `./scripts/dev.sh idl-write` / `idl-check` | Write the production IDLs: the adapter's to `solana-pa-prototype/idl/protocol_adapter.json` (the IDL that every release tag holds), and the test forwarder's to `crates/integration-test/idls/test_forwarder.json` (the harness's bindings of it). `idl-check` fails when a committed file is not the IDL of a fresh production build (CI runs it) |
+| `./scripts/dev.sh ops-flags-test` | Check that `scripts/ops.sh` refuses every flag and argument that a command does not take, and accepts the ones that it takes (no build, no network; CI runs it) |
+| `./scripts/dev.sh lock-check` / `lock-sync` | Check that each Cargo.lock is the resolution of its manifests and that the lockfiles agree on shared dependencies / re-lock them to the manifests |
+| `./scripts/dev.sh lockfiles-test` | Check that the node modules install and the deterministic build refuse a `yarn.lock` or `Cargo.lock` that their manifests disagree with, and leave it unchanged (no network; CI runs it) |
+| `./scripts/dev.sh update-deps` | Regenerate `yarn.lock`. Only this command changes it. Every other command installs it as committed and fails when it cannot |
 | `./scripts/dev.sh coverage` | Unit-test line coverage |
-| `./scripts/dev.sh clean` | Remove local validator/test artifacts |
+| `./scripts/dev.sh clean` | Remove local validator and test artifacts |
 | `./scripts/dev.sh shell` / `run <cmd>` | Interactive Nix shell / one command in it |
-| `./scripts/dev.sh <op> --cluster <c>` | Cluster operations (`deploy`, `upgrade`, `init`, `set-kind-tree-root`, `deny-logic-refs`, `pause`, `unpause`, `status`, `balance`, `idl-publish`, `verify-build`) against `localnet`/`devnet`/`mainnet`: see `scripts/ops.sh` for flags and `docs/OPERATIONS.md` for procedures |
+| `./scripts/dev.sh <op> --cluster <c>` | Cluster operations (`deploy`, `upgrade`, `init`, `set-kind-tree-root`, `deny-logic-refs`, `pause`, `unpause`, `status`, `balance`, `idl-publish`, `verify-build`) against `localnet`/`devnet`/`mainnet`. See `scripts/ops.sh` for flags and `docs/OPERATIONS.md` for procedures |
 
 ### Rebuilding From Scratch
 
@@ -100,13 +93,13 @@ entry point for one fixture.
 
 ### Updating Toolchain Inputs
 
-To update pinned Nix dependencies:
+To update the pinned Nix dependencies, run this command:
 
 ```bash
 nix --extra-experimental-features 'nix-command flakes' flake update
 ```
 
-### Interactive Development
+### Work in the Nix Shell
 
 ```bash
 ./scripts/dev.sh shell
@@ -125,7 +118,9 @@ Inside the shell, from `solana-pa-prototype/`:
 
 ## Writing a Forwarder
 
-A forwarder is a Solana program the adapter calls by CPI while it settles a transaction: for each resource, in pa-evm's order, the adapter makes the calls that resource's `app_data` carries, before it verifies the transaction's proof (a later verification failure reverts everything). Forwarders execute side effects (token transfers, state updates, etc.) and return output that the adapter compares with the output the proof commits to.
+A forwarder is a Solana program that the adapter calls by CPI while it settles a transaction. Forwarders execute side effects, for example token transfers and state updates. A forwarder returns an output, and the adapter compares that output with the output that the proof commits to.
+
+The adapter makes the calls in pa-evm's order. For each resource, it makes the calls that the `app_data` of that resource carries. It makes all calls before it verifies the proof of the transaction. If the verification fails later, the whole transaction reverts.
 
 ### Forwarder Interface
 
@@ -157,9 +152,9 @@ pub struct ForwardCall<'info> {
 }
 ```
 
-### Key Requirements
+### Call Format and Output Rules
 
-1. **Instruction discriminator**: The adapter calls using Anchor's discriminator: `sha256("global:forward_call")[..8]` = `0x9faae00afd696cde`
+1. **Instruction discriminator**: The adapter calls with Anchor's discriminator: `sha256("global:forward_call")[..8]` = `0x9faae00afd696cde`.
 
 2. **Instruction data format**:
    ```
@@ -169,17 +164,24 @@ pub struct ForwardCall<'info> {
    [input: N bytes]
    ```
 
-3. **Output as a returned `Vec<u8>`**, as pa-evm's forwarder call returns `bytes`: Anchor sets it as return data, Borsh-encoded (a 4-byte little-endian length, then the bytes), so an empty output is four bytes of return data and differs from none. The adapter reads it immediately after the CPI, decodes it, and requires it to equal the call's `expected_output`, which the resource's `app_data.external_payload` carries inside the transaction's proven `AggregationInstance`. Return data that is missing, set by another program, or not exactly one encoded `Vec<u8>` is a `ForwarderCallOutputMismatch`. Solana caps return data at 1024 bytes, so an output holds at most 1020: a forwarder that needs to surface more must commit a digest in its output and place the full payload elsewhere (e.g. an event or PDA).
+3. **Output as a returned `Vec<u8>`**: The forwarder returns a `Vec<u8>`, as pa-evm's forwarder call returns `bytes`.
+   - Anchor sets it as return data in Borsh encoding: a 4-byte little-endian length, then the bytes.
+   - Thus an empty output is four bytes of return data. This is different from no return data.
+   - The adapter reads the return data immediately after the CPI and decodes it.
+   - The output must equal the `expected_output` of the call. The `app_data.external_payload` of the resource carries `expected_output`, inside the proven `AggregationInstance` of the transaction.
+   - The adapter fails with `ForwarderCallOutputMismatch` in these cases: the return data is missing, another program set it, or it is not exactly one encoded `Vec<u8>`.
+   - Solana limits return data to 1024 bytes, so an output holds at most 1020 bytes.
+   - If a forwarder must make more data available, put a digest in its output. Put the full payload in another place, for example an event or a PDA.
 
 ---
 
 ## Tutorial: BlockTimeForwarder Walkthrough
 
-This tutorial walks through the adapter's external call mechanism using the `block-time-forwarder` example program.
+This tutorial uses the `block-time-forwarder` example program to show how the adapter makes external calls.
 
 ### What BlockTimeForwarder Does
 
-The forwarder compares an expected timestamp (embedded in the RM transaction) against Solana's current clock time:
+The forwarder compares an expected timestamp with the current clock time of Solana. The RM transaction contains the expected timestamp.
 
 | Return Value | Meaning |
 |--------------|---------|
@@ -187,7 +189,7 @@ The forwarder compares an expected timestamp (embedded in the RM transaction) ag
 | `1` | expected == current (EQ) |
 | `2` | expected > current (GT) |
 
-The fixture uses timestamp `-1` (before Unix epoch), so against any current time it returns `0` (LT).
+The fixture uses the timestamp `-1`, which is before the Unix epoch. Thus the forwarder returns `0` (LT) for all current times.
 
 ### Step 1: Run the Tests
 
@@ -196,21 +198,38 @@ cd solana-pa-prototype
 ./scripts/dev.sh anchor-test tests/settle.ts
 ```
 
-The test **"accepts a valid Groth16 batch aggregation tx and creates root marker"** settles `batch_groth16.json`, whose one created resource carries a block-time-forwarder call. The forwarder logs nothing itself; the adapter emits `ForwarderCallExecuted { untrusted_forwarder, input, output }` for the call, with `output = [0]`, and fails the settlement with `ForwarderCallOutputMismatch` if the returned byte differs from the proof's (the test "reverts on unexpected forwarder call output" settles `batch_groth16_mismatch.json` to show it).
+The test **"accepts a valid Groth16 batch aggregation tx and creates root marker"** settles `batch_groth16.json`. The one created resource of that fixture carries a block-time-forwarder call.
+
+The forwarder itself writes no log. For the call, the adapter emits `ForwarderCallExecuted { untrusted_forwarder, input, output }` with `output = [0]`. If the returned byte is different from the byte in the proof, the adapter fails the settlement with `ForwarderCallOutputMismatch`. The test "reverts on unexpected forwarder call output" shows this: it settles `batch_groth16_mismatch.json`.
 
 ### Step 2: See Verification Fail
 
-The test **"rejects a tampered tx (proof binding)"** settles the fixture with one byte of its transaction changed. The Groth16 proof commits to the journal of the transaction's `AggregationInstance`; changing the transaction changes that journal, so the verifier rejects the proof: the Groth16 verifier with `VerificationError` (6000), or, in mock mode, the mock verifier with `ClaimDigestMismatch` (6600).
+The test **"rejects a tampered tx (proof binding)"** changes one byte of the transaction in the fixture and settles it. The verifier rejects the proof, for this reason:
 
-### Step 3: Understand the Flow
+1. The Groth16 proof commits to the journal of the `AggregationInstance` of the transaction.
+2. A change to the transaction changes that journal.
+3. Thus the proof does not match. The Groth16 verifier fails with `VerificationError` (6000). In mock mode, the mock verifier fails with `ClaimDigestMismatch` (6600).
 
-A settlement (`execute`, or `execute_from_txdata` after a TxData upload) runs in pa-evm's order:
+### Step 3: Follow the Order of a Settlement
 
-1. **Checks** — the transaction carries an aggregation and a delta proof, the compliance VK matches, and the kind tree is the stored or the empty one.
-2. **Per action**, pa-evm's `_processAction`: each resource in the order of the action's `resource_instances` is checked against the denylist for its kind; a consumed one's root must be a known root and its nullifier's marker PDA is created, which refuses a spent nullifier; a created one's commitment is added to the tree; then the resource's forwarder calls run and its payload events are emitted. Then `ActionExecuted`.
-3. **Proof verification**, as pa-evm's `_verifyGlobalProofs` — the delta proof; then the aggregation proof's selector is checked and the proof verified by a CPI to the RISC0 verifier router, which routes the seal to the verifier registered for its selector.
-4. **Root** — if the transaction created commitments, the tree's root is computed, its marker PDA is recorded and `CommitmentTreeRootAdded` emitted.
-5. `TransactionExecuted`.
+A settlement runs in pa-evm's order. A settlement is `execute`, or `execute_from_txdata` after a TxData upload.
+
+1. **Checks**: The adapter checks these items:
+   - The transaction carries an aggregation proof and a delta proof.
+   - The compliance VK matches.
+   - The kind tree is the stored one or the empty one.
+2. **Per action**, as pa-evm's `_processAction`: The adapter processes each resource in the order of the `resource_instances` of the action.
+   - It checks the resource against the denylist for its kind.
+   - For a consumed resource, the root must be a known root. The adapter creates the marker PDA of its nullifier. This step refuses a nullifier that is already spent.
+   - For a created resource, the adapter adds its commitment to the tree.
+   - Then the forwarder calls of the resource run, and the adapter emits its payload events.
+   - After all resources of the action, the adapter emits `ActionExecuted`.
+3. **Proof verification**, as pa-evm's `_verifyGlobalProofs`:
+   - The adapter verifies the delta proof.
+   - It checks the selector of the aggregation proof.
+   - It verifies the aggregation proof by a CPI to the RISC0 verifier router. The router sends the seal to the verifier that is registered for its selector.
+4. **Root**: If the transaction created commitments, the adapter computes the root of the tree. It records the marker PDA of that root and emits `CommitmentTreeRootAdded`.
+5. The adapter emits `TransactionExecuted`.
 
 ### How the Forwarder Works
 
@@ -238,11 +257,11 @@ pub fn forward_call(
 }
 ```
 
-The adapter's CPI passes the resource's `logic_ref` and the call's `input`. After the call, it decodes the returned `Vec<u8>` from the return data and compares it with the call's `expected_output`.
+The CPI of the adapter passes the `logic_ref` of the resource and the `input` of the call. After the call, the adapter decodes the returned `Vec<u8>` from the return data. Then it compares the result with the `expected_output` of the call.
 
 ### How External Calls Are Encoded
 
-Each external call is one entry in a resource's `app_data.external_payload`, inside the transaction's `AggregationInstance`:
+Each external call is one entry in the `app_data.external_payload` of a resource, inside the `AggregationInstance` of the transaction:
 
 ```rust
 pub struct SolanaExternalCall {
@@ -254,19 +273,19 @@ pub struct SolanaExternalCall {
 }
 ```
 
-The fixture generator (`tools/fixture-gen`) encodes this structure with the forwarder's program ID, a timestamp, and the expected comparison result. The byte-level format is in `docs/INTEGRATION.md`, "External call encoding".
+The fixture generator (`tools/fixture-gen`) encodes this structure with these values: the program ID of the forwarder, a timestamp and the expected result of the comparison. The section "External call encoding" of `docs/INTEGRATION.md` gives the byte-level format.
 
-### Assumption Boundary (EVM Parity)
+### One Instance Binds the Calls to the Proof
 
-The Solana adapter mirrors pa-evm's trust model:
+The Solana adapter uses the same trust model as pa-evm:
 
-1. Aggregation proof verification is bound to the journal re-derived from the transaction's `AggregationInstance` via `AggregationInstance::to_journal()` (`anoma-rm-core`), matching pa-evm V2's `Aggregation.toJournal`.
-2. External call execution and output checks read the same instance's per-resource `app_data.external_payload`.
-3. Because (1) and (2) read the same instance, any change to a call flows into the aggregation journal and invalidates the proof: no duplicated wire field can diverge.
+1. The aggregation proof verification uses the journal that `AggregationInstance::to_journal()` (`anoma-rm-core`) derives again from the `AggregationInstance` of the transaction. This matches `Aggregation.toJournal` of pa-evm V2.
+2. The external calls and their output checks read the `app_data.external_payload` of each resource in the same instance.
+3. Items 1 and 2 read the same instance. Thus a change to a call changes the aggregation journal, and the proof becomes invalid. No field has a second copy on the wire that can be different from the proven one.
 
 ### How the Test Passes Accounts
 
-The test provides the forwarder and its dependencies via `remaining_accounts`:
+The test gives the forwarder and its dependencies in `remaining_accounts`:
 
 ```typescript
 const allRemainingAccounts = [
@@ -276,11 +295,11 @@ const allRemainingAccounts = [
 ];
 ```
 
-After the nullifier markers, each external call takes the next `num_accounts` accounts, in the order the calls run.
+After the nullifier markers, each external call takes the next `num_accounts` accounts, in the order that the calls run.
 
 ### Create Your Own Forwarder
 
-1. **Scaffold the program**: create `programs/my-forwarder/` (`anchor new my-forwarder` from `solana-pa-prototype/`).
+1. **Make the program**: Create `programs/my-forwarder/` (`anchor new my-forwarder` from `solana-pa-prototype/`).
 
 2. **Implement `forward_call`** in `programs/my-forwarder/src/lib.rs`:
    ```rust
@@ -310,17 +329,21 @@ After the nullifier markers, each external call takes the next `num_accounts` ac
    }
    ```
 
-3. **Register and build**: add a row to `PROGRAM_TABLE` in `scripts/validator-deploy.sh` (every program under `programs/` needs one, or builds fail), give the program an address in `env/localnet.env` (`MY_FORWARDER_PROGRAM_ID=<any public key>`: the local validator loads it at genesis there, so no keypair is needed), then run `./scripts/dev.sh anchor-build`.
+3. **Register the program**: Add a row to `PROGRAM_TABLE` in `scripts/validator-deploy.sh`. Every program under `programs/` needs a row, or the builds fail.
 
-4. **Update `fixture-gen`** to encode a `SolanaExternalCall` with your forwarder's program ID, input, expected output and account count.
+4. **Give the program an address**: Add `MY_FORWARDER_PROGRAM_ID=<any public key>` to `env/localnet.env`. The local validator loads the program at genesis at that address, so you do not need a keypair.
 
-5. **Update tests** to include your forwarder's program and required accounts in `remaining_accounts`.
+5. **Build**: Run `./scripts/dev.sh anchor-build`.
+
+6. **Update `fixture-gen`**: Encode a `SolanaExternalCall` with the program ID, input, expected output and account count of your forwarder.
+
+7. **Update the tests**: Include the program of your forwarder and its required accounts in `remaining_accounts`.
 
 ---
 
 ## Testing Against the Adapter From Another Repository
 
-`crates/integration-test` (`anoma-pa-solana-integration-test`) implements [pa-testkit](https://github.com/anoma/pa-testkit)'s `Environment` and `ProtocolAdapter` for this adapter. A test proves actions with pa-testkit and settles them on a real adapter:
+`crates/integration-test` (`anoma-pa-solana-integration-test`) implements the `Environment` and `ProtocolAdapter` of [pa-testkit](https://github.com/anoma/pa-testkit) for this adapter. A test proves actions with pa-testkit and settles them on a real adapter:
 
 ```toml
 anoma-pa-solana-integration-test = { git = "https://github.com/anoma/solana-protocol-adapter", tag = "<tag>" }
@@ -334,22 +357,97 @@ let tx = anoma_pa_testkit::prove_actions(&env, &actions).await?;
 anoma_pa_testkit::execute_tx(&mut env, tx).await?;
 ```
 
-- **`local`** (default feature): an offline [surfpool](https://github.com/txtx/surfpool) runtime with the verifier router and Program Metadata program copies, the mock verifier, and the adapter build the crate ships (`crates/integration-test/programs/`, the deterministic build of the tag, which CI checks), initialized with the mock selector; pa-testkit's local prover.
-- **`e2e`**: by default (`E2E_RUNTIME=local`), the local environment's runtime with devnet's Groth16 verifier in place of the mock one: its copy and its router entry from `devnet-programs/`, the adapter initialized with the selector that entry names. With `E2E_RUNTIME=devnet`, a runtime forking devnet (`DEVNET_RPC_URL`), on the adapter devnet runs with the state it holds, except that the default signer takes its ownership (the fork's state rewritten) so the tests can make the owner's calls; the kind tree root recorded for devnet is checked against the one it stores. With `E2E_RUNTIME=cluster`, the cluster itself (`E2E_RPC_URL`): the tests' transactions go to it, signed and paid for by the keypair at `E2E_PAYER` (by default `solana-pa-prototype/scripts/devnet-wallet.json`), on the adapter at its `env/devnet.env` address with the state the cluster holds, and the same kind tree check. A live cluster is sent settlements and the payer's own setup only. Every instruction of every transaction the environment sends (the owner's calls, `env.send`, and each settlement's transactions with the instructions forwarders put before it) is checked against an allowlist before anything is sent: the adapter's settlement, upload and read instructions; any instruction of the system, compute-budget, ed25519, SPL Token, Token-2022 and associated-token programs; and the instructions a consumer registers for its own program with `env.protocol_adapter.allow_on_live_cluster(program, discriminator)`. Everything else, every upgradeable-loader instruction and every other adapter instruction among them, is refused ("refused on a live cluster: <program>/<instruction>"), the harness's own suite (`harness-test --e2e`) refuses the runtime, which runs only a consumer's explicit settlement e2e tests (the forwarder's wrap, transfer and unwrap), and a test cannot deploy programs or set accounts directly (`env.surfnet()` is an error). Neither devnet runtime takes a public RPC endpoint (`api.devnet.solana.com`, `api.testnet.solana.com`, `api.mainnet-beta.solana.com`, in any case, with any port, with or without a trailing dot). `E2eConfig` reads these settings and `Environment::setup` takes them, for a consumer that sets up its own programs per runtime. Either way, real proofs, from pa-testkit's queue prover (`QUEUE_BASE_URL`, `QUEUE_AUTH_TOKEN`) or, with `E2E_PROVER=local` (the default without `QUEUE_BASE_URL`), its risc0 prover on this machine, whose Groth16 step needs a container runtime (the Nix shell's podman).
+### The `local` Environment
 
-`ProtocolAdapter::settle` settles the way every submitter does (the client crate's submission, `Submission::prepare` and `plan_settlement`: one v1 transaction carrying the input when it fits, otherwise the upload, `execute_from_txdata` and the upload's close) and returns pa-testkit's `Outcome`: the events the adapter emitted, read back, or the `Refusal` its error names (the first program to fail in the runtime's simulation and the Anchor error it returned; any error of the verifier refuses the proof). Any other failure is an error, with the runtime's log. The adapter's tree and latest root come from its state account. `env.protocol_adapter.commitment_tree` keeps the commitments the harness's settlements created and gives the path to each; the root each settlement emits must be the adapter's tree before it with the settlement's commitments added. A settlement another submitter makes in between (on a live cluster, anyone's) starts a new tree from the adapter's state, and a path to an earlier commitment leads to the root the adapter held then, one of its historical roots. The owner's calls (pause, unpause, the kind tree root, the logic-ref denylist) are signed by the default signer, which owns the adapter. A transaction whose proof calls a forwarder settles once the forwarder is registered: the proof commits each call but not its accounts, so `env.protocol_adapter.forwarders.register(program, forwarder)` names, for that program, a `Forwarder` (the client crate's `forwarders` module, which each forwarder's own client implements) that gives each call its CPI segment and any instructions that must precede the settlement (a wrap's ed25519 signature check). A call to an unregistered program fails before anything is sent. A consumer deploys its own program with `env.deploy_program` and sends its setup (a mint, a token account, an approval) with `env.send`, which the default signer pays for. `env.protocol_adapter.submit` settles as `settle` does and returns the settlement as `executed::Executed` (its log, the compute units it used, and the events each program emitted by self-invocation, which `events::<E>` decodes as one of the client's generated event types) or the refusal; `settled` requires the settlement. `env.protocol_adapter.prepare` gives a transaction's `Submission`, and `estimate` runs the client's `Submission::estimate` of it on the runtime's state. The local environment's `deploy_test_forwarder` deploys the adapter's test forwarder, whose log mode fills a transaction's log budget. The suite's block-time calls deploy the example block-time forwarder in either environment. `env.write_buffer` places a program in a loader buffer, the code an upgrade instruction installs, and `env.take_ownership` makes a key the adapter's owner.
+`local` is the default feature. It gives an offline [surfpool](https://github.com/txtx/surfpool) runtime and pa-testkit's local prover. The runtime contains these programs:
 
-A test reads the environment through its public fields and accessors (the runtime's RPC client, for reads, and the adapter's address are `env.protocol_adapter.rpc` and `.program`; the funded default signer's address is `.payer_pubkey()`, and its keypair `.payer()`, an error on a live cluster, where everything the payer signs goes through `env.send` and its allowlist), the adapter as the client crate's instance (`env.protocol_adapter.instance()`, its reads and instruction builders), and surfpool's runtime (`env.surfnet()`). `suite_tests!` emits pa-testkit's chain-agnostic tests for an environment: every one of them, in both environments.
+- Copies of the verifier router and the Program Metadata program.
+- The mock verifier.
+- The adapter build that the crate ships (`crates/integration-test/programs/`). This is the deterministic build of the tag, which CI checks. The adapter is initialized with the mock selector.
+
+### The `e2e` Environment
+
+The `e2e` feature selects its runtime with `E2E_RUNTIME`. `E2eConfig` reads these settings, and `Environment::setup` takes them. Thus a consumer can set up its own programs for each runtime.
+
+- **`E2E_RUNTIME=local`** (default): The runtime of the local environment, with the Groth16 verifier of devnet in place of the mock verifier. The verifier copy and its router entry come from `devnet-programs/`. The adapter is initialized with the selector that this entry names.
+- **`E2E_RUNTIME=devnet`**: A runtime that forks devnet (`DEVNET_RPC_URL`). The tests run on the adapter that devnet runs, with the state that it holds. One change applies: the harness rewrites the state of the fork so that the default signer owns the adapter. Thus the tests can make the calls of the owner. The harness checks the kind tree root that is recorded for devnet against the root that the adapter stores.
+- **`E2E_RUNTIME=cluster`**: The cluster itself (`E2E_RPC_URL`). The transactions of the tests go to the cluster. The keypair at `E2E_PAYER` signs them and pays for them. By default, this keypair is `solana-pa-prototype/scripts/devnet-wallet.json`. The tests run on the adapter at its `env/devnet.env` address, with the state that the cluster holds. The harness does the same kind tree check.
+
+Both devnet runtimes refuse a public RPC endpoint: `api.devnet.solana.com`, `api.testnet.solana.com` and `api.mainnet-beta.solana.com`. The check ignores case, ports and a trailing dot.
+
+All e2e runtimes use real proofs. pa-testkit's queue prover makes them (`QUEUE_BASE_URL`, `QUEUE_AUTH_TOKEN`). With `E2E_PROVER=local`, pa-testkit's risc0 prover makes them on this machine. `E2E_PROVER=local` is the default when `QUEUE_BASE_URL` is not set. The Groth16 step of the local prover needs a container runtime (the podman of the Nix shell).
+
+### Limits on a Live Cluster
+
+The environment sends only settlements and the setup of the payer to a live cluster. Before it sends a transaction, it checks every instruction against an allowlist. The check covers the calls of the owner, `env.send`, and each settlement's transactions, including the instructions that forwarders put before the settlement. The allowlist contains these instructions:
+
+- The settlement, upload and read instructions of the adapter.
+- All instructions of these programs: system, compute-budget, ed25519, SPL Token, Token-2022 and associated-token.
+- The instructions that a consumer registers for its own program with `env.protocol_adapter.allow_on_live_cluster(program, discriminator)`.
+
+The environment refuses all other instructions with "refused on a live cluster: <program>/<instruction>". These include every upgradeable-loader instruction and every other adapter instruction. The suite of the harness (`harness-test --e2e`) refuses the cluster runtime. That runtime runs only the explicit settlement e2e tests of a consumer (the forwarder's wrap, transfer and unwrap). A test cannot deploy programs or set accounts directly: `env.surfnet()` returns an error.
+
+### How the Harness Settles
+
+`ProtocolAdapter::settle` settles as every submitter does. It uses the submission of the client crate: `Submission::prepare` and `plan_settlement`.
+
+- If the input fits, it sends one v1 transaction that carries the input.
+- If not, it sends the upload, then `execute_from_txdata`, then the close of the upload.
+
+`settle` returns pa-testkit's `Outcome`. The `Outcome` holds the events that the adapter emitted, read back, or the `Refusal` that its error names. The `Refusal` names the first program that failed in the simulation of the runtime, and the Anchor error that it returned. Any error of the verifier refuses the proof. Any other failure is an error, with the log of the runtime.
+
+`env.protocol_adapter.submit` settles as `settle` does. It returns the settlement as `executed::Executed`, or the refusal. `Executed` holds the log, the compute units that the settlement used, and the events that each program emitted by self-invocation. `events::<E>` decodes these events as one of the generated event types of the client. `settled` requires that the settlement succeeds.
+
+`env.protocol_adapter.prepare` gives the `Submission` of a transaction. `estimate` runs the client's `Submission::estimate` of that submission on the state of the runtime.
+
+### How the Harness Tracks the Commitment Tree
+
+The harness reads the tree and the latest root of the adapter from its state account. `env.protocol_adapter.commitment_tree` keeps the commitments that the settlements of the harness created, and it gives the path to each. The root that each settlement emits must be the tree of the adapter before the settlement, plus the commitments of the settlement.
+
+Another submitter can make a settlement in between. On a live cluster, this can be any person. In that case, the harness starts a new tree from the state of the adapter. A path to an earlier commitment then leads to the root that the adapter held at that time, which is one of its historical roots.
+
+### How to Register a Forwarder
+
+A transaction whose proof calls a forwarder settles only after you register the forwarder. The reason is that the proof commits each call but not its accounts.
+
+`env.protocol_adapter.forwarders.register(program, forwarder)` names a `Forwarder` for that program. `Forwarder` is in the `forwarders` module of the client crate, and the client of each forwarder implements it. The `Forwarder` gives each call its CPI segment. It also gives the instructions that must come before the settlement, for example the ed25519 signature check of a wrap. A call to an unregistered program fails before the harness sends anything.
+
+### Owner Calls, Setup and Test Programs
+
+- The default signer owns the adapter, and it signs the calls of the owner: pause, unpause, the kind tree root and the logic-ref denylist.
+- A consumer deploys its own program with `env.deploy_program`.
+- A consumer sends its setup with `env.send`, for example a mint, a token account or an approval. The default signer pays for it.
+- `deploy_test_forwarder` of the local environment deploys the test forwarder of the adapter. Its log mode fills the log budget of a transaction.
+- The block-time calls of the suite deploy the example block-time forwarder in both environments.
+- `env.write_buffer` puts a program in a loader buffer. An upgrade instruction installs the code of that buffer.
+- `env.take_ownership` makes a key the owner of the adapter.
+
+### What a Test Can Read
+
+A test reads the environment through its public fields and accessors:
+
+- `env.protocol_adapter.rpc` is the RPC client of the runtime, for reads. `env.protocol_adapter.program` is the address of the adapter.
+- `.payer_pubkey()` is the address of the funded default signer. `.payer()` is its keypair. On a live cluster, `.payer()` returns an error, and everything that the payer signs goes through `env.send` and its allowlist.
+- `env.protocol_adapter.instance()` is the adapter as an instance of the client crate, with its reads and instruction builders.
+- `env.surfnet()` is the surfpool runtime.
+
+`suite_tests!` emits all chain-agnostic tests of pa-testkit for an environment. It emits every one of them in both environments.
 
 ## Building a Client
 
-Clients submit RM transactions to the adapter for settlement. `docs/INTEGRATION.md` is the full contract; `client/` holds the builders the operator scripts and tests use.
+Clients submit RM transactions to the adapter for settlement. `docs/INTEGRATION.md` is the full contract. `client/` holds the builders that the operator scripts and the tests use.
 
 ### Transaction Flow
 
-Settlements are v1 transactions (SIMD-0385: up to 4,096 bytes, no address lookup tables, the compute budget in the message header). The header carries a compute-unit limit, a 256 KiB heap frame and the loaded-account-data limit, which a v1 transaction must state. web3.js 1.x cannot build v1 messages: use `@solana/kit` (the suite's `sendSettlementV1` in `tests/utils/helpers.ts`), or the Rust client crate's `transaction_message`.
+Settlements are v1 transactions (SIMD-0385). A v1 transaction has these properties:
 
-1. **Settle in one transaction** when it fits: the instructions that must precede the settlement (a forwarder's signature checks), then pa-evm's `execute` carrying the transaction (pa-evm's `Transaction` type, `docs/INTEGRATION.md`):
+- It is at most 4,096 bytes.
+- It has no address lookup tables.
+- Its message header holds the compute budget. A v1 transaction must state a compute-unit limit, a heap frame and a loaded-account-data limit. The settlement uses a 256 KiB heap frame.
+
+web3.js 1.x cannot build v1 messages. Use `@solana/kit` (the suite's `sendSettlementV1` in `tests/utils/helpers.ts`) or `transaction_message` of the Rust client crate.
+
+1. **If the transaction fits, settle in one transaction**. First put the instructions that must come before the settlement, for example the signature checks of a forwarder. Then put pa-evm's `execute`. It carries the transaction as pa-evm's `Transaction` type (`docs/INTEGRATION.md`):
    ```typescript
    const execute = await program.methods.execute(transaction)
      .accounts({
@@ -374,7 +472,7 @@ Settlements are v1 transactions (SIMD-0385: up to 4,096 bytes, no address lookup
    // Send [...preceding, execute] as one v1 transaction.
    ```
 
-2. **Otherwise upload its Borsh encoding first**, then execute it from the upload with `execute_from_txdata`, which takes `execute`'s accounts plus the upload's:
+2. **If not, upload its Borsh encoding first**. Then execute it from the upload with `execute_from_txdata`. This instruction takes the accounts of `execute` and the accounts of the upload:
    ```typescript
    await program.methods.txdataInit(uploadId, capacity, expiresSlot)
      .accounts({ txData, authority, systemProgram })
@@ -423,23 +521,34 @@ const [rootMarker] = PublicKey.findProgramAddressSync(
 
 The adapter expects `remaining_accounts` in this order:
 
-1. **Nullifier PDAs** (N accounts, writable) - One per consumed resource, in instance order
-2. **External call segments** - One per call, in the order the calls run; each is the forwarder program account followed by the accounts that forwarder needs, `num_accounts` in all
-3. **Historical root markers** (optional, read-only) - For transactions anchored to historical roots. Position-independent: validity is checked by scanning the whole list.
+1. **Nullifier PDAs** (N accounts, writable): One for each consumed resource, in instance order.
+2. **External call segments**: One for each call, in the order that the calls run. Each segment is the forwarder program account, then the accounts that the forwarder needs. A segment has `num_accounts` accounts in total.
+3. **Historical root markers** (optional, read-only): For transactions that use historical roots. Their position does not matter, because the adapter scans the whole list to check them.
 
-The **new root marker PDA** is not part of `remaining_accounts`: it is the
-optional named `new_root_marker` account of `execute`/`execute_from_txdata`
-(writable). A settlement that creates commitments must pass the marker PDA of
-the post-settlement root; one that creates nothing produces no root and must
-omit it. A marker missing where one is required fails with `RootMarkerMissing`,
-one passed where none belongs with `RootMarkerUnexpected`, and one at another
-address with `RootPdaMismatch`.
+The **new root marker PDA** is not part of `remaining_accounts`. It is the optional named account `new_root_marker` of `execute` and `execute_from_txdata` (writable).
+
+- A settlement that creates commitments must pass the marker PDA of the root after the settlement.
+- A settlement that creates nothing makes no root, and it must not pass the marker.
+
+The adapter fails in these cases:
+
+- `RootMarkerMissing`: a required marker is missing.
+- `RootMarkerUnexpected`: a marker is passed where none is allowed.
+- `RootPdaMismatch`: the marker is at a different address.
 
 ---
 
 ## Fixtures
 
-Fixtures contain pre-generated RM transactions with valid proofs, committed because real proving takes hours of CPU for the full set. The suite runs on one deployment, so each fixture has one role: settled by exactly one test, settled by whichever test first needs a settled fixture to resubmit (`batch_groth16_resubmitted.json`), or never settled (`batch_groth16_rejected.json` and its error variants, the deliberate-failure forwarder fixtures). A spend through a Merkle path (the historical-root consumer) depends on the tree the deployment holds when the spent resource settles, so it is a fresh-phase test: `regen-fixtures.sh` proves it over the committer's own leaf, the first commitment `tests/fresh/` settles, and the test checks that its fixture's root is the one the deployment will hold before settling anything.
+Fixtures contain pre-generated RM transactions with valid proofs. The repository commits them, because real proving of the full set takes hours of CPU.
+
+The suite runs on one deployment, so each fixture has one role:
+
+- Exactly one test settles it.
+- The first test that needs a settled fixture to submit again settles it (`batch_groth16_resubmitted.json`).
+- No test settles it: `batch_groth16_rejected.json` and its error variants, and the forwarder fixtures that must fail.
+
+A spend through a Merkle path depends on the tree that the deployment holds when the spent resource settles. The historical-root consumer fixture is such a spend, so its test is in `tests/fresh/`. `regen-fixtures.sh` proves it over the leaf of the committer fixture. That leaf is the first commitment that `tests/fresh/` settles. Before the test settles anything, it checks that the root of its fixture is the root that the deployment will hold.
 
 ### Fixture Format
 
@@ -458,25 +567,29 @@ Fixtures contain pre-generated RM transactions with valid proofs, committed beca
 }
 ```
 
-`name` is what the fixture's resource nonces derive from: its file stem, followed by `/<salt>` when generated with `--salt`. `historical_roots_b64` is present only for fixtures anchored to a historical root.
+The resource nonces of the fixture derive from `name`. The value of `name` is the file stem, followed by `/<salt>` when you generate with `--salt`. Only fixtures that use a historical root have `historical_roots_b64`.
 
 ### Generating Fixtures
 
-`./scripts/dev.sh regen-fixtures <real|mock> [--out DIR] [--salt SALT] [--kind-tree PATH]` regenerates the whole set (a salt sets every nonce apart from earlier runs, so the set settles on a deployment that already holds another run's); `./scripts/dev.sh gen-fixtures <shape> [options] OUT` generates one (`gen-fixtures --help` lists the shapes). Proving runs locally by default; its Groth16 step needs a container runtime (the Nix shell provides podman behind a `docker` wrapper). Setting `QUEUE_BASE_URL` and `QUEUE_AUTH_TOKEN`, or passing `--prover queue`, sends the proving jobs to the AnomaPay workers queue instead.
+To regenerate the whole set, run `./scripts/dev.sh regen-fixtures <real|mock> [--out DIR] [--salt SALT] [--kind-tree PATH]`. A salt makes every nonce different from the nonces of earlier runs. Thus the set can settle on a deployment that already holds the set of another run.
 
-The fixtures' external calls ride on pa-testkit's pass-through logic (`anoma_pa_testkit::fixtures::passthrough`), whose guest pa-testkit ships prebuilt.
+To generate one fixture, run `./scripts/dev.sh gen-fixtures <shape> [options] OUT`. `gen-fixtures --help` lists the shapes.
+
+By default, proving runs on this machine. Its Groth16 step needs a container runtime. The Nix shell gives podman behind a `docker` wrapper. To send the proving jobs to the AnomaPay workers queue, set `QUEUE_BASE_URL` and `QUEUE_AUTH_TOKEN`, or pass `--prover queue`.
+
+The external calls of the fixtures use the pass-through logic of pa-testkit (`anoma_pa_testkit::fixtures::passthrough`). pa-testkit ships the guest of this logic prebuilt.
 
 ### Fixture Staleness
 
-Fixtures embed program IDs (the block-time and test forwarders') and depend on the guest image IDs. If either changes, the fixtures must be regenerated; `anchor-test` checks that the primary fixture names the current block-time forwarder.
+Fixtures contain program IDs (of the block-time forwarder and the test forwarder) and depend on the guest image IDs. If either changes, regenerate the fixtures. `anchor-test` checks that the primary fixture names the current block-time forwarder and carries the selector of its mode.
 
 ---
 
 ## Deployment
 
-### Local Testing
+### Devnet Program Copies for Local Tests
 
-The local validator and the tests never touch the network. `devnet-programs/` holds a committed copy of the RISC0 verifier router, the Groth16 verifier, their state accounts and the Program Metadata program as they are on devnet (`DEVNET_CLONE_PROGRAMS`, `DEVNET_CLONE_ACCOUNTS` in `scripts/validator-deploy.sh`), and `start_validator` loads them at genesis. `./scripts/dev.sh refresh-devnet-programs --url <devnet rpc>` replaces the copy with devnet's current state:
+The local validator and the tests never use the network. `devnet-programs/` holds a committed copy of these devnet accounts: the RISC0 verifier router, the Groth16 verifier, their state accounts and the Program Metadata program. `DEVNET_CLONE_PROGRAMS` and `DEVNET_CLONE_ACCOUNTS` in `scripts/validator-deploy.sh` list them, and `start_validator` loads them at genesis. To replace the copy with the current state of devnet, run `./scripts/dev.sh refresh-devnet-programs --url <devnet rpc>`.
 
 | Address | Account |
 |---|---|
@@ -496,9 +609,7 @@ cd solana-pa-prototype
 
 ### Deploy to a Real Cluster
 
-Deployment, initialization, upgrades, pausing, and retirement procedures for
-devnet/mainnet live in
-[`solana-pa-prototype/docs/OPERATIONS.md`](solana-pa-prototype/docs/OPERATIONS.md).
+[`solana-pa-prototype/docs/OPERATIONS.md`](solana-pa-prototype/docs/OPERATIONS.md) gives the procedures for devnet and mainnet: deployment, initialization, upgrades, pausing and retirement.
 
 ---
 
@@ -506,19 +617,18 @@ devnet/mainnet live in
 
 ### `nix develop` Fails
 
-Ensure flakes are enabled:
+Make sure that flakes are enabled:
 ```bash
 nix --extra-experimental-features 'nix-command flakes' develop
 ```
 
 ### Unsupported Host: `aarch64-linux`
 
-The pinned Agave `v4.3.0` release does not publish `aarch64-unknown-linux-gnu` binaries.
-Use an `x86_64-linux` host (or macOS) for this repo's pinned Nix workflow.
+The pinned Agave `v4.3.0` release does not publish `aarch64-unknown-linux-gnu` binaries. Use an `x86_64-linux` host or macOS for the pinned Nix workflow of this repository.
 
-### Validator Won't Start / Connection Refused
+### Validator Does Not Start or Connection Is Refused
 
-The validator may have crashed or port 8899 is in use:
+The validator possibly crashed, or another process uses port 8899:
 ```bash
 # Check if port is in use
 lsof -i :8899
@@ -530,14 +640,19 @@ lsof -i :8899
 
 ### DeclaredProgramIdMismatch (Error 4100)
 
-A program runs at another address than the one compiled into it: its binary in `target/deploy/` was built from another cluster's `env/<cluster>.env`, or before an address there changed. Rebuild it:
+A program runs at an address that is different from the address compiled into it. There are two possible causes:
+
+- Its binary in `target/deploy/` was built from the `env/<cluster>.env` of a different cluster.
+- Its binary was built before an address in that file changed.
+
+Rebuild it:
 ```bash
 ./scripts/dev.sh anchor-build
 ```
 
 ### Fixture Generation Fails
 
-`fixture-gen` needs a container runtime for local Groth16 proving. Check it is available and that `fixture-gen` builds and starts:
+`fixture-gen` needs a container runtime for local Groth16 proving. Make sure that the runtime is available and that `fixture-gen` builds and starts:
 ```bash
 ./scripts/dev.sh run docker --version
 ./scripts/dev.sh run cargo build --locked --manifest-path tools/fixture-gen/Cargo.toml
@@ -546,4 +661,4 @@ A program runs at another address than the one compiled into it: its binary in `
 
 ### Slow First Build
 
-The first build downloads and compiles many dependencies. Subsequent builds reuse the local Nix/cargo caches and are much faster.
+The first build downloads and compiles many dependencies. Later builds use the local Nix and cargo caches again, so they are faster.
