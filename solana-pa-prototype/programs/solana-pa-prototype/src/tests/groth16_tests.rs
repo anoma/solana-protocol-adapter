@@ -76,9 +76,9 @@ fn test_journal_digest_binds_instance() {
     );
 }
 
-/// pi_a of the seal in the real-mode fixture tests/fixtures/batch_groth16.json
-/// (a Groth16 proof from the RISC Zero prover; the 64 bytes after the
-/// 0x73c457ba selector).
+/// pi_a of a Groth16 seal from the RISC Zero prover (an earlier real-mode
+/// tests/fixtures/batch_groth16.json; the 64 bytes after its 0x73c457ba
+/// selector).
 const FIXTURE_PI_A: [u8; 64] = hex!(
     "29f13127e4ac4620c2de88226d7495ef36a16f9676f5a3429aed66210b201fdb"
     "2a398b5f7ffba002c5c874c657bf7d8cc3f97ae31c13cc31194dc210ab868fb8"
