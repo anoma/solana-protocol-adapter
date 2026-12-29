@@ -288,9 +288,9 @@ pub struct ActionExecuted {
 }
 
 /// Mirrors pa-evm: `event TransactionExecuted(bytes32 indexed transactionId);`,
-/// the Keccak-256 hash of the concatenated action tree roots: the message the
-/// delta proof signs, unique per transaction and known to the sender before
-/// submission.
+/// the Keccak-256 hash of the concatenated action tree roots, then the x and
+/// the y coordinate of the transaction delta: the hash the delta proof signs,
+/// unique per transaction and known to the sender before submission.
 #[event(discriminator = &event_discriminator("TransactionExecuted([u8;32])"))]
 #[derive(Debug)]
 pub struct TransactionExecuted {

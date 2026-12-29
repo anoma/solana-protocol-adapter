@@ -2,7 +2,7 @@
   "address": "2gH5DnTwDLLFk3oYxnbrceSFdTMtvaxQz29x5W8Etmpx",
   "metadata": {
     "name": "protocol_adapter",
-    "version": "2.0.0-rc.17",
+    "version": "2.0.0-rc.18",
     "spec": "0.1.0",
     "description": "Solana Protocol Adapter for Anoma Resource Machine"
   },
@@ -2687,9 +2687,9 @@
       "name": "TransactionExecuted",
       "docs": [
         "Mirrors pa-evm: `event TransactionExecuted(bytes32 indexed transactionId);`,",
-        "the Keccak-256 hash of the concatenated action tree roots: the message the",
-        "delta proof signs, unique per transaction and known to the sender before",
-        "submission."
+        "the Keccak-256 hash of the concatenated action tree roots, then the x and",
+        "the y coordinate of the transaction delta: the hash the delta proof signs,",
+        "unique per transaction and known to the sender before submission."
       ],
       "type": {
         "kind": "struct",

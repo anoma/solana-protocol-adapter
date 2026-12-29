@@ -50,7 +50,7 @@ The script does these steps:
 
 The integration suite runs in one of two proof modes:
 
-- **real** (default): The fixtures carry Groth16 aggregation proofs (selector `0xe71e6620`). The RISC0 Groth16 verifier, copied from devnet, verifies them on chain. To regenerate them, you must do full proving, which needs hours of CPU for the set and a container runtime: `./scripts/dev.sh regen-fixtures real`.
+- **real** (default): The fixtures carry Groth16 aggregation proofs (selector `0xe71e6620`). The RISC0 Groth16 verifier, copied from devnet, verifies them on chain. To regenerate them, you must do full proving, which needs hours of CPU for the set and a container runtime: `./scripts/dev.sh regen-fixtures real`. fixture-gen now proves with risc0 3.2.0, whose Groth16 selector is `0x2f34b762`. The adapter refuses such proofs until a deployment uses a verifier for that selector, so do not regenerate this set before then.
 - **mock** (`./scripts/dev.sh anchor-test --mode mock`, or `PA_TEST_MODE=mock`): The fixtures carry mock seals (selector `0xffffffff`). Only the `mock-verifier` program accepts them, and that program exists only on localnet. At genesis, a synthetic `VerifierEntry` account of the validator registers `mock-verifier` in the RISC0 router. The transactions are byte-identical to the real fixtures, except for the seal. Generation executes the circuits without proving and takes seconds: `./scripts/dev.sh regen-fixtures mock`.
 
 The adapter program is identical in both modes. Each deployment pins one verifier selector at `initialize`. Thus a deployment that pins the Groth16 selector never accepts mock seals.

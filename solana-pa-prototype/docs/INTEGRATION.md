@@ -110,7 +110,7 @@ A settlement emits its events in this order:
 
    So the events of action N+1 come after the `ActionExecuted` of action N.
 2. Once, if the settlement appended commitments: `CommitmentTreeRootAdded { root: [u8;32] }`, with the root that the settlement produced.
-3. Once: `TransactionExecuted { transaction_id: [u8;32] }`, as pa-evm emits it. The `transaction_id` is the Keccak-256 hash of the concatenated action tree roots. It is the message that the delta proof signs.
+3. Once: `TransactionExecuted { transaction_id: [u8;32] }`, as pa-evm emits it. The `transaction_id` is the Keccak-256 hash of one byte string: the action tree roots in action order, then the x and the y coordinate of the transaction delta (32 big-endian bytes each). The transaction delta is the sum of the unit deltas of the actions. The delta proof signs this hash.
 
 A forwarder emits its own events in the same way, as inner instructions whose program is the forwarder. anoma/anomapay-spl-token-forwarder's `docs/INTEGRATION.md` documents the events of the SPL token forwarder.
 

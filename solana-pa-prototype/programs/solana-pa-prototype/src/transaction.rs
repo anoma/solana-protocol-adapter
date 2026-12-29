@@ -205,14 +205,15 @@ fn coordinate_words(coordinate: &U256) -> [u32; 8] {
 /// pa-evm's `DeltaProof.verify`, of the deltas `require_delta_on_curve`
 /// checked: OpenZeppelin's `ECDSA.recover` of `proof` over the transaction
 /// id, which must give the key of the deltas' sum. Returns the transaction
-/// id.
+/// id: the Keccak-256 hash of the action tree roots, in action order, then
+/// the sum's x and y, so that no delta can be fitted to a signature.
 ///
 /// In `ECDSA.recover`'s order: a proof that is no 65-byte `r ‖ s ‖ v` fails
 /// `ECDSAInvalidSignatureLength`, an `s` above half the group order
 /// `ECDSAInvalidSignatureS`, and a signature from which no key is recovered
 /// (`v` not 27 or 28, `r` or `s` out of range, which the syscall refuses)
-/// `ECDSAInvalidSignature`. A recovered key that is not the sum's, which the
-/// identity, the sum of cancelling deltas, never is, fails `DeltaMismatch`.
+/// `ECDSAInvalidSignature`. A recovered key that is not the sum's fails
+/// `DeltaMismatch`.
 pub fn verify_delta_proof(proof: &[u8], instance: &AggregationInstance) -> Result<[u8; 32]> {
     let proof: &[u8; 65] = proof
         .try_into()
@@ -229,14 +230,16 @@ pub fn verify_delta_proof(proof: &[u8], instance: &AggregationInstance) -> Resul
 
     // `accumulate_deltas` fails only on a point off the curve.
     let accumulated = arm_solana::delta::accumulate_deltas(instance)
-        .map_err(|_| error!(PAError::PointNotOnCurve))?;
-    let transaction_id =
-        arm_solana::delta::compute_delta_msg_hash(&arm_solana::delta::collect_roots(instance));
+        .map_err(|_| error!(PAError::PointNotOnCurve))?
+        // The sum of cancelling deltas, the identity: x and y of 0 in pa-evm,
+        // which no recovered key equals.
+        .map_or([0; 64], |delta| delta.0);
+    let transaction_id = arm_solana::delta::compute_signed_hash(
+        &arm_solana::delta::collect_roots(instance),
+        &accumulated,
+    );
     let recovered = secp256k1_recover(&transaction_id, recovery_id, &proof[..64])
         .map_err(|_| error!(PAError::ECDSAInvalidSignature))?;
-    require!(
-        accumulated.is_some_and(|delta| delta.0 == recovered.0),
-        PAError::DeltaMismatch
-    );
+    require!(recovered.0 == accumulated, PAError::DeltaMismatch);
     Ok(transaction_id)
 }
