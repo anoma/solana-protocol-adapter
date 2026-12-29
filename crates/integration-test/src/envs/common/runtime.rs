@@ -6,7 +6,9 @@ use std::time::Duration;
 use anchor_lang::AccountSerialize;
 use anoma_pa_solana_client::contract::ProtocolAdapterInstance;
 use anoma_pa_solana_client::{
-    AdapterVerifier, PlannedTransaction, decode_pa_state, derive_pa_state_pda,
+    accounts::decode_pa_state,
+    pda::{AdapterVerifier, derive_pa_state_pda},
+    settlement::PlannedTransaction,
 };
 use anyhow::Context;
 use solana_commitment_config::CommitmentConfig;

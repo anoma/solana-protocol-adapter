@@ -6,8 +6,8 @@
 
 use anchor_lang::AccountDeserialize;
 use anoma_pa_solana_client::generated::verifier_router::accounts::VerifierEntry;
+use anoma_pa_solana_client::pda::{AdapterVerifier, derive_verifier_router_pdas};
 use anoma_pa_solana_client::submission::read_verifier_program;
-use anoma_pa_solana_client::{AdapterVerifier, derive_verifier_router_pdas};
 use anyhow::Context;
 use solana_keypair::Keypair;
 use solana_signer::Signer;

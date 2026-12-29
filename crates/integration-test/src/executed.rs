@@ -4,7 +4,7 @@
 
 use anchor_lang::event::EVENT_IX_TAG_LE;
 use anchor_lang::{AnchorDeserialize, Discriminator};
-use anoma_pa_solana_client::decode_cpi_event;
+use anoma_pa_solana_client::events::decode_cpi_event;
 use anyhow::Context;
 use solana_commitment_config::CommitmentConfig;
 use solana_rpc_client::nonblocking::rpc_client::RpcClient;
@@ -148,6 +148,7 @@ pub(crate) fn emitted<E: Discriminator + anchor_lang::AnchorSerialize>(event: &E
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anoma_pa_solana_client::events::EventDecodeError;
     use anoma_pa_solana_client::generated::protocol_adapter::events::{
         ActionExecuted, TransactionExecuted,
     };
@@ -216,8 +217,8 @@ mod tests {
         println!("{error:#}");
         assert!(
             matches!(
-                error.downcast_ref::<anoma_pa_solana_client::EventDecodeError>(),
-                Some(anoma_pa_solana_client::EventDecodeError::TrailingBytes)
+                error.downcast_ref::<EventDecodeError>(),
+                Some(EventDecodeError::TrailingBytes)
             ),
             "the error is not the client's trailing-bytes decode error: {error:#}"
         );

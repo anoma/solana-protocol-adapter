@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use anchor_lang::Discriminator;
-use anoma_pa_solana_client::cpi_event_discriminator;
+use anoma_pa_solana_client::events::cpi_event_discriminator;
 use anoma_pa_solana_client::external_call::{OutputMode, SolanaExternalCall};
 use anoma_pa_solana_client::forwarders::{CallAccountsFuture, Forwarder};
 use anoma_pa_solana_client::generated::protocol_adapter::client::args;
@@ -503,7 +503,7 @@ async fn the_largest_settlement_settles_in_one_v1_transaction() -> anyhow::Resul
     let solana_message::VersionedMessage::V1(message) = &executed.transaction.message else {
         anyhow::bail!("the settlement is not a v1 transaction");
     };
-    let size = anoma_pa_solana_client::transaction_size(message);
+    let size = anoma_pa_solana_client::settlement::transaction_size(message);
     println!(
         "the largest settlement: {size} bytes, {} accounts",
         message.account_keys.len()

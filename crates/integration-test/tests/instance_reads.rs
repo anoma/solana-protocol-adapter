@@ -12,10 +12,15 @@ use anoma_pa_solana_client::generated::protocol_adapter::events::{
     ActionExecuted, CommitmentTreeRootAdded,
 };
 use anoma_pa_solana_client::generated::protocol_adapter::types::Transaction as AdapterTransaction;
-use anoma_pa_solana_client::settled_resources;
 use anoma_pa_solana_client::{
-    CommitmentTreeState, MOCK_SELECTOR, PADDING_LEAF, SettlementAccounts, derive_nullifier_pda,
-    derive_pa_state_pda, derive_root_marker_pda, derive_verifier_router_pdas,
+    constants::MOCK_SELECTOR,
+    instructions::SettlementAccounts,
+    merkle::{CommitmentTreeState, PADDING_LEAF},
+    pda::{
+        derive_nullifier_pda, derive_pa_state_pda, derive_root_marker_pda,
+        derive_verifier_router_pdas,
+    },
+    settlement::settled_resources,
 };
 use anoma_pa_solana_integration_test::envs::local::Environment as SolanaLocalEnv;
 use anoma_pa_solana_integration_test::executed::Executed;
