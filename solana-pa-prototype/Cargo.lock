@@ -240,9 +240,9 @@ dependencies = [
 
 [[package]]
 name = "anoma-rm-core"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac55c1b20e55b1163c29f21594f480942762150642db5108d2f0b7537683cbf5"
+checksum = "e405ff7defb1ddca1031338707935ae179bfa303c08c4d485cfa41c51ce966aa"
 dependencies = [
  "bincode",
  "borsh",
@@ -255,9 +255,9 @@ dependencies = [
 
 [[package]]
 name = "anoma-rm-solana"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "207bb215f56089d74ae088ba795749db6b3f5f40ff275f09fb0d83678053e1ab"
+checksum = "52dd80504cab21bd87106bb671be3a230c4fac97be09a2f3eeecc1b2f8eeff58"
 dependencies = [
  "anoma-rm-core",
  "borsh",
@@ -1605,7 +1605,7 @@ dependencies = [
 
 [[package]]
 name = "protocol-adapter"
-version = "2.0.0-rc.17"
+version = "2.0.0-rc.18"
 dependencies = [
  "anchor-lang",
  "anoma-rm-core",
@@ -1623,6 +1623,7 @@ dependencies = [
  "sha2 0.11.0",
  "sha2-const-stable",
  "solana-bn254",
+ "solana-keccak-hasher",
  "solana-secp256k1",
  "solana-secp256k1-recover",
  "solana-sha256-hasher",

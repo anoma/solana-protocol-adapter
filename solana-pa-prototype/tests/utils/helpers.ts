@@ -2,6 +2,7 @@
  * Test-suite helpers: funding and draining keypairs, error assertions,
  * TxData uploads, and v1 settlement transactions.
  */
+import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3";
 import * as anchor from "@anchor-lang/core";
 import { Idl, Program } from "@anchor-lang/core";
@@ -426,12 +427,27 @@ async function sendV1(
   return signature;
 }
 
+/** An action as the program's IDL decodes it, in the parts the transaction id covers. */
+interface IdentifiedAction {
+  actionTreeRoot: number[];
+  unitDelta: { x: anchor.BN; y: anchor.BN };
+}
+
 /**
- * pa-evm's transaction id: the Keccak-256 hash of the concatenated action
- * tree roots, the message the delta proof signs.
+ * pa-evm's transaction id, the hash the delta proof signs: the Keccak-256
+ * hash of the actions' tree roots, in action order, then the x and the y
+ * coordinate of the transaction delta, the sum of the actions' unit deltas.
  */
-export function transactionIdOf(actionTreeRoots: number[][]): Buffer {
-  return Buffer.from(keccak_256(Buffer.concat(actionTreeRoots.map((root) => Buffer.from(root)))));
+export function transactionIdOf(actions: IdentifiedAction[]): Buffer {
+  const roots = actions.map((action) => Buffer.from(action.actionTreeRoot));
+  const delta = actions
+    .map(({ unitDelta: { x, y } }) =>
+      secp256k1.ProjectivePoint.fromAffine({ x: BigInt(x.toString()), y: BigInt(y.toString()) }),
+    )
+    .reduce((sum, unitDelta) => sum.add(unitDelta));
+  // Uncompressed SEC1: the 0x04 tag, then the big-endian x and y.
+  const coordinates = Buffer.from(delta.toRawBytes(false).subarray(1));
+  return Buffer.from(keccak_256(Buffer.concat([...roots, coordinates])));
 }
 
 /** The Solana CLI against `provider`'s validator, signing with the suite's wallet, with JSON output. */

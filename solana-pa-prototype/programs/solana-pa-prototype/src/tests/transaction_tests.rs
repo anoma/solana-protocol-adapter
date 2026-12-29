@@ -14,7 +14,7 @@ use arm_core::aggregation_instance::{ActionAggregated, AggregationInstance};
 use arm_core::delta_proof::SECP256K1_HALF_ORDER;
 use arm_core::utils::{bytes_to_words, words_to_bytes};
 use arm_core::Digest;
-use k256::ecdsa::{RecoveryId, SigningKey};
+use k256::ecdsa::{RecoveryId, Signature, SigningKey, VerifyingKey};
 use solana_secp256k1::Secp256k1;
 
 /// Big-endian coordinate bytes as the instance's words.
@@ -81,9 +81,9 @@ fn a_created_resource_naming_a_commitment_tree_root_has_no_instance() {
     assert_anchor_err!(tx.instance(), InvalidTransactionData);
 }
 
-/// An instance of one action whose delta is `key`'s public key.
-fn instance_of(key: &SigningKey) -> AggregationInstance {
-    let point = key.verifying_key().to_encoded_point(false);
+/// An instance of one action whose delta is `key`.
+fn instance_of(key: &VerifyingKey) -> AggregationInstance {
+    let point = key.to_encoded_point(false);
     AggregationInstance {
         actions: vec![ActionAggregated {
             resource_instances: vec![consumed(1), created(2)],
@@ -95,23 +95,35 @@ fn instance_of(key: &SigningKey) -> AggregationInstance {
     }
 }
 
-/// The low-s 65-byte `r ‖ s ‖ v` signature by `key` of `instance`'s
-/// transaction id, as arm's prover makes the delta proof.
-fn proof_by(key: &SigningKey, instance: &AggregationInstance) -> Vec<u8> {
-    let id = arm_solana::delta::compute_delta_msg_hash(&arm_solana::delta::collect_roots(instance));
-    let (signature, _) = key.sign_prehash_recoverable(&id).unwrap();
+/// The low-s 65-byte `r ‖ s ‖ v` of `signature`, from which `key` must be
+/// recovered over `hash`.
+fn encode_proof(key: &VerifyingKey, hash: &[u8; 32], signature: Signature) -> Vec<u8> {
     let signature = signature.normalize_s().unwrap_or(signature);
-    let recovery =
-        RecoveryId::trial_recovery_from_prehash(key.verifying_key(), &id, &signature).unwrap();
+    let recovery = RecoveryId::trial_recovery_from_prehash(key, hash, &signature)
+        .expect("the signature recovers to the key");
     let mut proof = signature.to_bytes().to_vec();
     proof.push(recovery.to_byte() + 27);
     proof
 }
 
+/// The signature by `key` of `instance`'s transaction id, as arm's prover
+/// makes the delta proof.
+fn proof_by(key: &SigningKey, instance: &AggregationInstance) -> Vec<u8> {
+    let delta = arm_solana::delta::accumulate_deltas(instance)
+        .unwrap()
+        .unwrap();
+    let id = arm_solana::delta::compute_signed_hash(
+        &arm_solana::delta::collect_roots(instance),
+        &delta.0,
+    );
+    let (signature, _) = key.sign_prehash_recoverable(&id).unwrap();
+    encode_proof(key.verifying_key(), &id, signature)
+}
+
 /// An instance whose delta is a fixed key's, and that key's proof of it.
 fn low_s_proof() -> (AggregationInstance, Vec<u8>) {
     let key = SigningKey::from_slice(&[0x42; 32]).unwrap();
-    let instance = instance_of(&key);
+    let instance = instance_of(key.verifying_key());
     let proof = proof_by(&key, &instance);
     (instance, proof)
 }
@@ -120,12 +132,16 @@ fn low_s_proof() -> (AggregationInstance, Vec<u8>) {
 fn the_signature_of_the_transaction_id_by_the_deltas_key_verifies_and_gives_the_id() {
     let (instance, proof) = low_s_proof();
     let id = verify_delta_proof(&proof, &instance).unwrap();
-    // pa-evm's `computeVerifyingKey`: keccak256 of the action tree roots,
-    // here the one action's.
+    // pa-evm's `computeMessageHash`: keccak256 of the action tree roots, here
+    // the one action's, then the transaction delta, here its unit delta.
+    let ActionAggregated {
+        delta_x, delta_y, ..
+    } = &instance.actions[0];
     assert_eq!(
         id,
-        arm_solana::delta::compute_delta_msg_hash(&[[5; 32]]),
-        "the transaction id is the action tree roots' keccak"
+        solana_keccak_hasher::hashv(&[&[5; 32], words_to_bytes(delta_x), words_to_bytes(delta_y)])
+            .to_bytes(),
+        "the transaction id is the keccak of the action tree roots and the transaction delta"
     );
 }
 
@@ -182,6 +198,39 @@ fn another_keys_signature_fails_delta_mismatch() {
     let (instance, _) = low_s_proof();
     let proof = proof_by(&SigningKey::from_slice(&[0x43; 32]).unwrap(), &instance);
     assert_anchor_err!(verify_delta_proof(&proof, &instance), DeltaMismatch);
+}
+
+/// The forgery the action tree roots' hash alone allowed: `V + rcv * G`, of an
+/// imbalance `V` whose discrete logarithm the forger does not know, is the
+/// key a chosen signature recovers to for the right `rcv`. The forger fixes
+/// the hash before `rcv`, which the transaction id, holding the delta, rules
+/// out.
+#[test]
+fn a_delta_fitted_to_a_signature_fails_delta_mismatch() {
+    use k256::elliptic_curve::ops::Reduce;
+    use k256::elliptic_curve::point::AffineCoordinates;
+    use k256::{ProjectivePoint, Scalar, U256};
+
+    let g = ProjectivePoint::GENERATOR;
+    let scalar = |bytes: [u8; 32]| <Scalar as Reduce<U256>>::reduce_bytes(&bytes.into());
+    // Used below only as a point, as a forger knows it.
+    let imbalance = g * scalar([0x17; 32]);
+    let roots_hash = solana_keccak_hasher::hash(&[5; 32]).to_bytes();
+
+    // R = a * V + b * G and s = r / a recover to V + (b / a - e / r) * G.
+    let (a, b) = (scalar([0x23; 32]), scalar([0x31; 32]));
+    let r = scalar((imbalance * a + g * b).to_affine().x().into());
+    let a_inverse = a.invert().unwrap();
+    let rcv = b * a_inverse - scalar(roots_hash) * r.invert().unwrap();
+    let delta = VerifyingKey::from_affine((imbalance + g * rcv).to_affine()).unwrap();
+    let signature = Signature::from_scalars(r, r * a_inverse).unwrap();
+
+    // Encoding it recovers `delta` from it: over the roots alone, it verifies.
+    let proof = encode_proof(&delta, &roots_hash, signature);
+    assert_anchor_err!(
+        verify_delta_proof(&proof, &instance_of(&delta)),
+        DeltaMismatch
+    );
 }
 
 #[test]

@@ -8,7 +8,7 @@ publish = false
 anyhow = "1.0"
 # Merkle paths over the adapter's tree, as integrators derive them.
 anoma-pa-solana-client = { version = "0.16.0", default-features = false, features = ["arm"] }
-arm = { package = "anoma-rm-risc0", version = "=2.0.0", default-features = false, features = ["aggregation"] }
+arm = { package = "anoma-rm-risc0", version = "=2.1.0", default-features = false, features = ["aggregation"] }
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 # The Anchor release solana-pa-prototype/Cargo.toml pins.
@@ -17,10 +17,10 @@ hex = "0.4"
 # anoma-rm-risc0's Scalar/AffinePoint types; it pins the version (=0.13.3).
 k256 = "0.13"
 # The passthrough witness's risc0 words.
-risc0-zkvm = "3.1.0"
+risc0-zkvm = "3.2.0"
 # The pass-through logic the fixtures' external calls ride on, and the
 # provers: local (mock seal), e2e (the workers queue), prove (risc0 in-process).
-anoma-pa-testkit = { git = "https://github.com/anoma/pa-testkit", rev = "3d20016a956d8b75433d0ef2804768d7c07868d6", default-features = false, features = [
+anoma-pa-testkit = { git = "https://github.com/anoma/pa-testkit", rev = "63f8ef88f21409972b31deef76710526d6be5525", default-features = false, features = [
   "fixtures",
   "local",
   "e2e",
