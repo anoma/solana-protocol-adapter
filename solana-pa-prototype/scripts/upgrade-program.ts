@@ -28,7 +28,7 @@ import { upgradeAdapter } from "../client/instructions";
 import { deriveUpgradeAuthorityPda } from "../client/pda";
 import { bufferExecutableHash, deployedExecutableHash, upgradeAuthority } from "../client/upgrade";
 import { cpiEventsOfSignature } from "../client/events";
-import { checkActiveVerifier } from "../client/verifier";
+import { getVerifierEntryPda, requireActiveVerifier } from "../client/verifier";
 import { fail, parsePubkey, requireHexBytes, requirePubkey, runScript } from "./cli-utils";
 
 async function main() {
@@ -51,8 +51,11 @@ async function main() {
   }
   if (command === "check-verifier") {
     const router = requirePubkey("RISC_ZERO_VERIFIER_ROUTER", "the verifier router the new build compiles in");
-    const selector = requireHexBytes("RISC_ZERO_VERIFIER_SELECTOR", 4, "the selector the new build compiles in");
-    await checkActiveVerifier(provider.connection, router, Buffer.from(selector));
+    const selector = Buffer.from(
+      requireHexBytes("RISC_ZERO_VERIFIER_SELECTOR", 4, "the selector the new build compiles in"),
+    );
+    const [address] = getVerifierEntryPda(selector, router);
+    requireActiveVerifier(router, selector, await provider.connection.getAccountInfo(address, "confirmed"));
     console.log("The new build's RISC Zero verifier is active.");
     return;
   }

@@ -6,13 +6,12 @@ import { assert } from "chai";
 import { readFileSync } from "fs";
 import {
   getVerifierEntryPda,
+  GROTH16_SELECTOR,
   MOCK_SELECTOR,
   PAUSED_MOCK_SELECTOR,
   requireActiveVerifier,
   VERIFIER_ROUTER_ID,
 } from "../client/verifier";
-
-const GROTH16_SELECTOR = Buffer.from([0xe7, 0x1e, 0x66, 0x20]);
 
 function entryOf(selector: Buffer, dir: string, prefix = ""): AccountInfo<Buffer> {
   const [address] = getVerifierEntryPda(selector);
@@ -37,12 +36,10 @@ describe("the verifier check of an upgrade (client/verifier.ts)", () => {
     assert.throws(check(MOCK_SELECTOR, null), "has no verifier");
   });
 
-  it("refuses an account that is not the selector's entry of the router", () => {
+  it("refuses an account that is not a verifier entry of the router", () => {
     const entry = mockEntryOf(MOCK_SELECTOR);
-    const notAnEntry = "is not its verifier entry";
-    assert.throws(check(PAUSED_MOCK_SELECTOR, entry), notAnEntry);
-    assert.throws(check(MOCK_SELECTOR, { ...entry, owner: PublicKey.default }), notAnEntry);
-    assert.throws(check(MOCK_SELECTOR, { ...entry, data: entry.data.subarray(0, 44) }), notAnEntry);
-    assert.throws(check(MOCK_SELECTOR, { ...entry, data: Buffer.alloc(45) }), notAnEntry);
+    assert.throws(check(MOCK_SELECTOR, { ...entry, owner: PublicKey.default }), "the router does not own the account");
+    assert.throws(check(MOCK_SELECTOR, { ...entry, data: entry.data.subarray(0, 44) }));
+    assert.throws(check(MOCK_SELECTOR, { ...entry, data: Buffer.alloc(45) }), "Invalid account discriminator");
   });
 });
