@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "fs";
 import path from "path";
 
 // PA_TEST_MODE selects which fixture set the suite runs against:
-// tests/fixtures/ (real Groth16 proofs, selector 0xe71e6620) or
+// tests/fixtures/ (real Groth16 proofs, selector 0x2f34b762) or
 // tests/fixtures/mock/ (mock seals, selector 0xffffffff, accepted only by
 // the localnet mock verifier). The build compiles in its mode's selector
 // (scripts/validator-deploy.sh's use_test_mode_selector); the fixture's
@@ -22,7 +22,7 @@ export type Fixture = {
   format: string;
   aggregation_strategy: string;
   aggregation_proof_type: string;
-  selector: string; // "0xe71e6620" format
+  selector: string; // "0x2f34b762" format
   tx_b64: string;
   tx_tampered_b64?: string;
   consumed_nullifiers_b64: string[];
