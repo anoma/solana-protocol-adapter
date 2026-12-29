@@ -246,27 +246,17 @@ pub mod protocol_adapter {
     }
 
     /// Initialize a TxData account for chunked upload.
-    pub fn txdata_init(
-        ctx: Context<TxDataInit>,
-        upload_id: u64,
-        capacity: u32,
-        expires_slot: u64,
-    ) -> Result<()> {
-        let clock = Clock::get()?;
-        validate_expiry_bounds(&ctx.accounts.pa_state, clock.slot, expires_slot)?;
-
+    pub fn txdata_init(ctx: Context<TxDataInit>, upload_id: u64, capacity: u32) -> Result<()> {
         let txdata = &mut ctx.accounts.tx_data;
         txdata.bump = ctx.bumps.tx_data;
         txdata.authority = ctx.accounts.authority.key();
         txdata.written_len = 0;
-        txdata.expires_slot = expires_slot;
         txdata.payload = vec![0u8; capacity as usize];
 
         msg!(
-            "TxData initialized: upload_id={}, capacity={}, expires_slot={}",
+            "TxData initialized: upload_id={}, capacity={}",
             upload_id,
-            capacity,
-            expires_slot
+            capacity
         );
         Ok(())
     }
@@ -278,12 +268,7 @@ pub mod protocol_adapter {
         offset: u32,
         data: Vec<u8>,
     ) -> Result<()> {
-        let txdata = &mut ctx.accounts.tx_data;
-
-        let clock = Clock::get()?;
-        require!(clock.slot <= txdata.expires_slot, PAError::TxDataExpired);
-
-        txdata.write_chunk(offset, &data)?;
+        ctx.accounts.tx_data.write_chunk(offset, &data)?;
 
         msg!(
             "TxData write: upload_id={}, {} bytes at offset {}",
@@ -300,89 +285,6 @@ pub mod protocol_adapter {
         Ok(())
     }
 
-    /// Extend the expiration deadline of a TxData account.
-    pub fn txdata_extend(
-        ctx: Context<TxDataExtend>,
-        upload_id: u64,
-        new_expires_slot: u64,
-    ) -> Result<()> {
-        let clock = Clock::get()?;
-        validate_expiry_bounds(&ctx.accounts.pa_state, clock.slot, new_expires_slot)?;
-
-        let txdata = &mut ctx.accounts.tx_data;
-
-        // New expiry must be strictly greater than current (prevent no-op or shortening)
-        require!(
-            new_expires_slot > txdata.expires_slot,
-            PAError::TxDataExtendMustIncrease
-        );
-
-        let old_expires = txdata.expires_slot;
-        txdata.expires_slot = new_expires_slot;
-
-        msg!(
-            "TxData extended: upload_id={}, old_expires={}, new_expires={}",
-            upload_id,
-            old_expires,
-            new_expires_slot
-        );
-        Ok(())
-    }
-
-    /// Close an expired TxData account. Anyone can call; rent goes to its authority.
-    pub fn txdata_close_expired(ctx: Context<TxDataCloseExpired>, upload_id: u64) -> Result<()> {
-        let clock = Clock::get()?;
-        let txdata = &ctx.accounts.tx_data;
-
-        require!(clock.slot > txdata.expires_slot, PAError::TxDataNotExpired);
-
-        msg!(
-            "Expired TxData closed: upload_id={}, expires_slot={}, current_slot={}",
-            upload_id,
-            txdata.expires_slot,
-            clock.slot
-        );
-        // `{}` on a Pubkey links base58 encoding into the program (about 11 KiB); the log syscall does not.
-        ctx.accounts.authority.key().log();
-        Ok(())
-    }
-
-    /// Update TxData expiry configuration (authority only).
-    pub fn update_expiry_config(
-        ctx: Context<UpdateExpiryConfig>,
-        new_min_expiry_slots: u64,
-        new_max_expiry_slots: u64,
-    ) -> Result<()> {
-        require!(
-            new_min_expiry_slots < new_max_expiry_slots,
-            PAError::InvalidExpiryConfig
-        );
-        require!(
-            new_min_expiry_slots >= MIN_ALLOWED_EXPIRY,
-            PAError::InvalidExpiryConfig
-        );
-        require!(
-            new_max_expiry_slots <= MAX_ALLOWED_EXPIRY,
-            PAError::InvalidExpiryConfig
-        );
-
-        let state = &mut ctx.accounts.pa_state;
-        let old_min = state.min_expiry_slots;
-        let old_max = state.max_expiry_slots;
-
-        state.min_expiry_slots = new_min_expiry_slots;
-        state.max_expiry_slots = new_max_expiry_slots;
-
-        msg!(
-            "Expiry config updated: min {} -> {}, max {} -> {}",
-            old_min,
-            new_min_expiry_slots,
-            old_max,
-            new_max_expiry_slots
-        );
-        Ok(())
-    }
-
     /// Execute settlement from a TxData account.
     pub fn execute_from_txdata<'info>(
         ctx: Context<'info, ExecuteFromTxData<'info>>,
@@ -391,10 +293,6 @@ pub mod protocol_adapter {
         require!(!ctx.accounts.pa_state.paused, PAError::EnforcedPause);
 
         let txdata = &ctx.accounts.tx_data;
-
-        let clock = Clock::get()?;
-        require!(clock.slot <= txdata.expires_slot, PAError::TxDataExpired);
-
         let tx = Transaction::try_from_slice(&txdata.payload[..txdata.written_len as usize])
             .map_err(|_| error!(PAError::InvalidTransactionData))?;
 
@@ -594,6 +492,34 @@ pub mod protocol_adapter {
         )
     }
 
+    /// Bring a state account in the previous schema version, which also
+    /// stored the bounds of an upload's expiry, to this one. Announces the
+    /// new version with `Initialized`: the counterpart of the call pa-evm's
+    /// owner passes to `upgradeToAndCall`, run once by the owner, after the
+    /// in-place upgrade and before any other instruction that reads the
+    /// account, which all refuse the previous version. It parses the previous
+    /// layout rather than reinterpreting its bytes; the account shrinks, and
+    /// keeps the rent it holds.
+    pub fn migrate_state(ctx: Context<MigrateState>) -> Result<()> {
+        let info = ctx.accounts.pa_state.to_account_info();
+        require_keys_eq!(*info.owner, crate::ID, PAError::UnsupportedStateSchema);
+        let state = PreviousPAState::read(&info.try_borrow_data()?)
+            .ok_or(PAError::UnsupportedStateSchema)?
+            .migrate();
+        require_keys_eq!(
+            ctx.accounts.authority.key(),
+            state.owner,
+            PAError::OwnableUnauthorizedAccount
+        );
+        info.resize(PAStateAccount::space(state.depth(), state.denied_count()))?;
+        state.try_serialize(&mut &mut info.try_borrow_mut_data()?[..])?;
+        // As OpenZeppelin's `reinitializer(n)`, once the body ran.
+        emit_cpi!(Initialized {
+            version: SCHEMA_VERSION.into(),
+        });
+        Ok(())
+    }
+
     /// The release this build is. Mirrors pa-evm's `VERSION`: read from the
     /// deployed program (by simulation), it names the code an address runs,
     /// which an in-place upgrade changes.
@@ -656,19 +582,6 @@ struct VerifierAccounts<'info> {
     router: AccountInfo<'info>,
     verifier_entry: AccountInfo<'info>,
     verifier_program: AccountInfo<'info>,
-}
-
-/// Validate that an expiry slot falls within the configurable bounds.
-fn validate_expiry_bounds(
-    pa_state: &PAStateAccount,
-    current_slot: u64,
-    expires_slot: u64,
-) -> Result<()> {
-    let min_expires = current_slot.saturating_add(pa_state.min_expiry_slots);
-    let max_expires = current_slot.saturating_add(pa_state.max_expiry_slots);
-    require!(expires_slot >= min_expires, PAError::TxDataExpiryTooSoon);
-    require!(expires_slot <= max_expires, PAError::TxDataExpiryTooLate);
-    Ok(())
 }
 
 /// Reallocate PAState if tree growth is needed for the incoming commitments.
@@ -972,6 +885,20 @@ pub struct OwnerOnly<'info> {
 
 #[event_cpi]
 #[derive(Accounts)]
+pub struct MigrateState<'info> {
+    /// The owner the previous layout stores; the handler checks it, since
+    /// the typed account cannot read the previous layout.
+    pub authority: Signer<'info>,
+
+    /// CHECK: The seeds pin the address; the handler requires this program
+    /// as owner and the previous schema's layout, which the typed account
+    /// cannot read.
+    #[account(mut, seeds = [PA_STATE_SEED], bump)]
+    pub pa_state: UncheckedAccount<'info>,
+}
+
+#[event_cpi]
+#[derive(Accounts)]
 pub struct UpgradeProgram<'info> {
     #[account(
         seeds = [PA_STATE_SEED],
@@ -1140,15 +1067,6 @@ pub struct ExecuteFromTxData<'info> {
 #[derive(Accounts)]
 #[instruction(upload_id: u64, capacity: u32)]
 pub struct TxDataInit<'info> {
-    /// PAState for reading configurable expiry bounds.
-    #[account(
-        seeds = [PA_STATE_SEED],
-        bump = pa_state.bump,
-        constraint = pa_state.schema_version == SCHEMA_VERSION
-            @ PAError::UnsupportedStateSchema,
-    )]
-    pub pa_state: Account<'info, PAStateAccount>,
-
     #[account(
         init,
         payer = authority,
@@ -1191,64 +1109,6 @@ pub struct TxDataClose<'info> {
     pub tx_data: Account<'info, TxDataAccount>,
 
     #[account(mut)]
-    pub authority: Signer<'info>,
-}
-
-#[derive(Accounts)]
-#[instruction(upload_id: u64)]
-pub struct TxDataExtend<'info> {
-    /// PAState for reading configurable expiry bounds.
-    #[account(
-        seeds = [PA_STATE_SEED],
-        bump = pa_state.bump,
-        constraint = pa_state.schema_version == SCHEMA_VERSION
-            @ PAError::UnsupportedStateSchema,
-    )]
-    pub pa_state: Account<'info, PAStateAccount>,
-
-    #[account(
-        mut,
-        seeds = [TX_DATA_SEED, authority.key().as_ref(), &upload_id.to_le_bytes()],
-        bump = tx_data.bump,
-        has_one = authority @ PAError::Unauthorized
-    )]
-    pub tx_data: Account<'info, TxDataAccount>,
-
-    pub authority: Signer<'info>,
-}
-
-#[derive(Accounts)]
-#[instruction(upload_id: u64)]
-pub struct TxDataCloseExpired<'info> {
-    #[account(
-        mut,
-        seeds = [TX_DATA_SEED, authority.key().as_ref(), &upload_id.to_le_bytes()],
-        bump = tx_data.bump,
-        has_one = authority @ PAError::Unauthorized,
-        close = authority
-    )]
-    pub tx_data: Account<'info, TxDataAccount>,
-
-    /// Anyone can call, pays tx fee.
-    pub payer: Signer<'info>,
-
-    /// CHECK: The uploader, who receives the rent; the seeds and `has_one` bind it to tx_data.
-    #[account(mut)]
-    pub authority: UncheckedAccount<'info>,
-}
-
-#[derive(Accounts)]
-pub struct UpdateExpiryConfig<'info> {
-    #[account(
-        mut,
-        seeds = [PA_STATE_SEED],
-        bump = pa_state.bump,
-        constraint = pa_state.schema_version == SCHEMA_VERSION
-            @ PAError::UnsupportedStateSchema,
-    )]
-    pub pa_state: Account<'info, PAStateAccount>,
-
-    #[account(constraint = authority.key() == pa_state.owner @ PAError::OwnableUnauthorizedAccount)]
     pub authority: Signer<'info>,
 }
 

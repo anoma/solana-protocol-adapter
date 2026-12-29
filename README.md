@@ -474,7 +474,7 @@ web3.js 1.x cannot build v1 messages. Use `@solana/kit` (the suite's `sendSettle
 
 2. **If not, upload its Borsh encoding first**. Then execute it from the upload with `execute_from_txdata`. This instruction takes the accounts of `execute` and the accounts of the upload:
    ```typescript
-   await program.methods.txdataInit(uploadId, capacity, expiresSlot)
+   await program.methods.txdataInit(uploadId, capacity)
      .accounts({ txData, authority, systemProgram })
      .rpc();
    for (let offset = 0; offset < payload.length; offset += chunkSize) {

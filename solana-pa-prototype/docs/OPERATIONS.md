@@ -27,7 +27,7 @@ Use a separate funded test wallet (`--wallet`). The wallet must own nothing unde
 
 ## The owner
 
-The adapter has one owner, as pa-evm's adapter has (OpenZeppelin's OwnableUpgradeable). `initialize` sets the owner, and the state account stores it (`PAStateAccount.owner`). The owner signs every owner-only instruction: `upgrade`, `pause`, `unpause`, `update_expiry_config`, `set_kind_tree_root`, `deny_logic_refs`, `transfer_ownership` and `renounce_ownership`. Any other signer gets `OwnableUnauthorizedAccount`.
+The adapter has one owner, as pa-evm's adapter has (OpenZeppelin's OwnableUpgradeable). `initialize` sets the owner, and the state account stores it (`PAStateAccount.owner`). The owner signs every owner-only instruction: `upgrade`, `pause`, `unpause`, `set_kind_tree_root`, `deny_logic_refs`, `transfer_ownership` and `renounce_ownership`. Any other signer gets `OwnableUnauthorizedAccount`.
 
 `initialize` moves the program's upgrade authority from the deployer to the program's own PDA (seed `upgrade_authority`). After that, the loader accepts an upgrade only through the program's `upgrade` instruction, signed by the owner. A UUPS implementation also authorizes its own upgrades. `initialize` announces the owner with `OwnershipTransferred` from the zero key, as OpenZeppelin's Ownable does.
 
@@ -107,7 +107,7 @@ While the wallet still holds the upgrade authority (before `initialize`), the co
 `upgrade` replaces only the code. The state account (`PAStateAccount`, PDA seed `pa_state`) keeps the bytes that it had. A binary whose account layout is different from the deployed layout cannot read it. The adapter makes this failure explicit, so that nothing misreads old bytes:
 
 - Byte 8 of the account data is the **schema version**. It is the first byte after Anchor's discriminator. `initialize` writes it from `SCHEMA_VERSION` (programs/solana-pa-prototype/src/state.rs, exported in the IDL). It is a layout number, and it changes only when the layout changes.
-- Every instruction that reads the state account refuses it when byte 8 is not the binary's own version, `txdata_init` included. `txdata_write`, `txdata_close` and `txdata_close_expired` never load `PAStateAccount`. They continue to work against a different version, whatever the migration status, so uploaders can get their rent back during a migration. An upgrade to a binary that changes the layout therefore stops the rest of the adapter until the account is migrated.
+- Every instruction that reads the state account refuses it when byte 8 is not the binary's own version. The upload instructions (`txdata_init`, `txdata_write` and `txdata_close`) never load `PAStateAccount`. They continue to work against a different version, whatever the migration status, so uploaders can get their rent back during a migration. An upgrade to a binary that changes the layout therefore stops the rest of the adapter until the account is migrated.
 - The refusal shows one of two errors, which depend on the bytes of the account. If the old account still deserializes under the layout of the new binary, only the version byte is wrong, and the error is `UnsupportedStateSchema`. If it does not deserialize, Anchor's `AccountDidNotDeserialize` comes first, because account deserialization runs before the constraints. For example, a re-serialization shorter than an earlier one leaves stale bytes past its end. A newer layout reads its appended fields from these bytes. In both cases, the instruction is refused before it runs.
 
 A release that changes the layout ships its migration with it. The migration is the counterpart of the call that pa-evm's owner passes to `upgradeToAndCall`. It is an instruction that runs once, directly after the in-place upgrade of the program and before any other instruction. The account that held the ownership in the previous build signs it. The migration does these steps:
@@ -121,7 +121,22 @@ A release that changes the layout ships its migration with it. The migration is 
 
 Only the version byte has a fixed offset (byte 8). A new layout can add, remove or reorder the other fields, so the migration must parse the previous layout.
 
-This build reads schema version 5, the layout that the deployed builds write, so it ships no migration. Tests check the upgrade path from the build that was deployed before this build: `tests/upgrade/<program>.ts`. Each test runs on its own validator, which loads the build in `tests/fixtures/previous/` (its `mock/` directory for the mock suite).
+The migration of this build is `migrate_state`, from schema version 5, which stored the bounds of an upload's expiry, to 6, which has none. The owner signs it. The account shrinks by 16 bytes and keeps its rent. Run it directly after the upgrade:
+
+```sh
+./scripts/dev.sh upgrade pa --cluster <c>          # owner wallet
+./scripts/dev.sh migrate-state --cluster <c>       # owner wallet
+```
+
+The layout of the upload accounts (`TxDataAccount`) also changes: the expiry slot is removed. This build cannot read an upload that the previous build created, and its authority could not close it to get the rent back. So make sure that no upload is open before the upgrade:
+
+1. Pause from a checkout of the release that the deployment runs.
+2. List the program's `TxDataAccount` accounts. Wait until their authorities close them. After an upload expires, close it with `txdata_close_expired` of the previous build. The rent goes to its authority.
+3. Upgrade when no upload account is left.
+
+Do not skip the migration, and do not return to an earlier build after it. The `upgrade` of a build also reads the state account and refuses another schema version. So a state account in a layout that the running build cannot read also blocks the next upgrade.
+
+Tests check the upgrade path from the build that was deployed before this build: `tests/upgrade/<program>.ts`. Each test runs on its own validator, which loads the build in `tests/fixtures/previous/` (its `mock/` directory for the mock suite).
 
 If a release must ship together with new builds of the deployment's forwarders, keep settlement paused (`pause`) from the first upgrade to the last. Pause from a checkout of the release that the deployment runs. The scripts of a release that changes the layout read the state account in the layout that its migration writes.
 
@@ -213,7 +228,7 @@ Everything else continues to work:
 
 - All accounts (PAState, the commitment tree, the nullifier and root markers) stay on chain and readable.
 - The authority of a transaction-data upload account can still close it and get its rent back.
-- The expiry configuration, the kind tree root, the denylist, upgrades and transfers of the ownership continue to work.
+- The kind tree root, the denylist, upgrades and transfers of the ownership continue to work.
 
 The owner can unpause, so a pause is only as permanent as the custody of the ownership. To make it permanent, complete the Sunsetting steps below.
 

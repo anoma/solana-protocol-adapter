@@ -222,68 +222,62 @@ export async function assertFails(action: Promise<unknown>, expected: ExpectedFa
   }
 }
 
-/** A TxData upload: its id, the id's little-endian seed bytes, its account, and the slot it expires at. */
-export type TxDataUpload = { uploadId: anchor.BN; uploadIdLe: Buffer; txData: PublicKey; expiresSlot: anchor.BN };
+/** A TxData upload: its id, the id's little-endian seed bytes and its account. */
+export type TxDataUpload = { uploadId: anchor.BN; uploadIdLe: Buffer; txData: PublicKey };
 
 /**
  * A new TxData upload id under `authority`, its little-endian seed bytes and
  * the upload's account. The id is the wall clock so consecutive uploads by
  * one authority never collide.
  */
-export function freshUploadId(paProgramId: PublicKey, authority: PublicKey): Omit<TxDataUpload, "expiresSlot"> {
+export function freshUploadId(paProgramId: PublicKey, authority: PublicKey): TxDataUpload {
   const uploadId = new anchor.BN(Date.now());
   const uploadIdLe = Buffer.alloc(8);
   uploadIdLe.writeBigUInt64LE(BigInt(uploadId.toString()));
   return { uploadId, uploadIdLe, txData: deriveTxDataPda(paProgramId, authority, uploadIdLe) };
 }
 
-/**
- * Create an empty TxData account of `payloadSize` bytes under `authority`,
- * expiring `expiresSlotOverride`, or else midway between the soonest and the
- * latest expiry the adapter's bounds allow from now.
- */
+/** Create an empty TxData account of `payloadSize` bytes under `authority`. */
 export async function initTxData(
   program: Program<ProtocolAdapter>,
-  paState: PublicKey,
   authority: Keypair,
   payloadSize: number,
-  expiresSlotOverride?: anchor.BN,
 ): Promise<TxDataUpload> {
-  const { uploadId, uploadIdLe, txData } = freshUploadId(program.programId, authority.publicKey);
-  const expiresSlot = expiresSlotOverride ?? (await midExpirySlot(program, paState));
+  const upload = freshUploadId(program.programId, authority.publicKey);
   await program.methods
-    .txdataInit(uploadId, payloadSize, expiresSlot)
+    .txdataInit(upload.uploadId, payloadSize)
     .accountsPartial({
-      paState,
-      txData,
+      txData: upload.txData,
       authority: authority.publicKey,
       systemProgram: SystemProgram.programId,
     })
     .signers([authority])
     .rpc();
-  return { uploadId, uploadIdLe, txData, expiresSlot };
+  return upload;
 }
 
-/** The slot midway between the soonest and the latest expiry the adapter's bounds allow from now. */
-async function midExpirySlot(program: Program<ProtocolAdapter>, paState: PublicKey): Promise<anchor.BN> {
-  const { minExpirySlots, maxExpirySlots } = await program.account.paStateAccount.fetch(paState);
-  const slot = await program.provider.connection.getSlot("confirmed");
-  return new anchor.BN(slot).add(minExpirySlots.add(maxExpirySlots).divn(2));
+/** Create a TxData account under `authority` and write `payload` into it. */
+export async function uploadTxData(
+  program: Program<ProtocolAdapter>,
+  authority: Keypair,
+  payload: Buffer,
+): Promise<TxDataUpload> {
+  const upload = await initTxData(program, authority, payload.length);
+  await writeTxData(program, authority, upload, payload);
+  return upload;
 }
 
 /**
- * Create a TxData account under `authority` and write `payload` into it as a
- * submitter does: chunks of the client's `TXDATA_CHUNK_SIZE`, each in its own
- * v1 transaction under the client's upload compute limit.
+ * Write `payload` into `authority`'s `upload` as a submitter does: chunks of
+ * the client's `TXDATA_CHUNK_SIZE`, each in its own v1 transaction under the
+ * client's upload compute limit.
  */
-export async function uploadTxData(
+export async function writeTxData(
   program: Program<ProtocolAdapter>,
-  paState: PublicKey,
   authority: Keypair,
+  upload: TxDataUpload,
   payload: Buffer,
-  expiresSlotOverride?: anchor.BN,
-): Promise<TxDataUpload> {
-  const upload = await initTxData(program, paState, authority, payload.length, expiresSlotOverride);
+): Promise<void> {
   const provider = program.provider as anchor.AnchorProvider;
   // The client builds the writes: Anchor's TypeScript coder encodes into a
   // 1,000-byte buffer, short of a chunk.
@@ -299,7 +293,6 @@ export async function uploadTxData(
     // largest a write transaction with one signer carries.
     await sendV1(provider, authority, [write], [], { computeUnitLimit: UPLOAD_COMPUTE_UNIT_LIMIT });
   }
-  return upload;
 }
 
 /**

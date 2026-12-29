@@ -2,10 +2,10 @@
  * The adapter upgraded in place, as pa-evm's UUPS proxy is upgraded to a new
  * implementation: its validator starts on the build deployed on devnet
  * (tests/fixtures/previous/protocol_adapter.so, state schema 5). That build
- * settles, denies logic refs, retunes its expiry bounds and pauses. The owner
- * upgrades it through its own `upgrade` to this build, which reads the same
- * layout: it runs on the state the previous build wrote, settling and
- * denying, and upgrades as before.
+ * settles, denies logic refs and pauses. The owner upgrades it through its own
+ * `upgrade` to this build and runs `migrate_state`, which brings the state to
+ * schema 6, without the expiry bounds. This build then runs on it, settling
+ * and denying, and upgrades as before.
  */
 import { BN, Idl, Program } from "@anchor-lang/core";
 import { SystemProgram } from "@solana/web3.js";
@@ -14,14 +14,16 @@ import { readFileSync } from "fs";
 import {
   denyLogicRefs,
   initializeAdapter,
+  migrateState,
   pauseAdapter,
   setKindTreeRoot,
   unpauseAdapter,
   upgradeAdapter,
 } from "../../client/instructions";
+import { PREVIOUS_SCHEMA_VERSION, SCHEMA_VERSION } from "../../client/constants";
 import { VERIFIER_ROUTER_ID, getRouterPda, getVerifierEntryPda } from "../../client/verifier";
 import { createdCommitmentsOf, loadPreviousFixture, parseSelectorFromFixture } from "../utils/fixtures";
-import { randomRef, sendSettlementV1, uploadTxData } from "../utils/helpers";
+import { assertFails, freshUploadId, randomRef, sendSettlementV1, writeTxData } from "../utils/helpers";
 import { predictRootMarkerPda } from "../utils/merkle";
 import {
   deriveNullifierAccounts,
@@ -54,7 +56,6 @@ describe("protocol-adapter (upgraded in place from the deployed build)", () => {
   const deniedConsumed = randomRef();
   const deniedCreated = randomRef();
   let stateBefore: any;
-  let bytesBefore: Buffer;
 
   it("initializes the previous build", async () => {
     // The IDL derives the verifier entry from the release's selector; the
@@ -63,20 +64,24 @@ describe("protocol-adapter (upgraded in place from the deployed build)", () => {
       .accountsPartial({ verifierEntry: previousVerifierEntry })
       .rpc();
     const bytes = (await provider.connection.getAccountInfo(paState))!.data;
-    assert.equal(bytes[8], 5, "the previous build writes schema version 5, this build's");
+    assert.equal(bytes[8], PREVIOUS_SCHEMA_VERSION, "the previous build writes the version migrate_state reads");
   });
 
-  // The previous build settles, denies, retunes and pauses, so the state
-  // carries a grown tree, both denylists and non-default bounds across the
-  // upgrade. The transaction makes no external call.
+  // The previous build settles, denies and pauses, so the state carries a
+  // grown tree and both denylists across the upgrade. The transaction makes no external call.
   it("builds history through the previous build", async () => {
     const authority = await funder.fresh(2);
-    const { uploadId, txData } = await uploadTxData(
-      previous as any,
-      paState,
-      authority,
-      Buffer.from(previousFixture.tx_b64, "base64"),
-    );
+    const payload = Buffer.from(previousFixture.tx_b64, "base64");
+    const upload = freshUploadId(previous.programId, authority.publicKey);
+    const { uploadId, txData } = upload;
+    // The previous build's uploads expire, within the bounds its state holds.
+    const slot = await provider.connection.getSlot("confirmed");
+    await previous.methods
+      .txdataInit(uploadId, payload.length, new BN(slot + 10_000))
+      .accountsPartial({ paState, txData, authority: authority.publicKey, systemProgram: SystemProgram.programId })
+      .signers([authority])
+      .rpc();
+    await writeTxData(previous as any, authority, upload, payload);
     // The previous build's own settlement instruction; the v1 transaction's
     // header carries the compute budget and heap frame.
     const settle = await previous.methods
@@ -104,13 +109,9 @@ describe("protocol-adapter (upgraded in place from the deployed build)", () => {
       { logicRef: deniedConsumed, consumed: true },
       { logicRef: deniedCreated, consumed: false },
     ]).rpc();
-    await previous.methods
-      .updateExpiryConfig(new BN(150), new BN(200_000))
-      .accountsPartial({ paState, authority: wallet })
-      .rpc();
     await pauseAdapter(previous as any, wallet).rpc();
-    bytesBefore = (await provider.connection.getAccountInfo(paState))!.data;
-    stateBefore = previous.coder.accounts.decode("paStateAccount", bytesBefore);
+    const bytes = (await provider.connection.getAccountInfo(paState))!.data;
+    stateBefore = previous.coder.accounts.decode("paStateAccount", bytes);
     assert.equal(
       stateBefore.nextIndex.toNumber(),
       createdCommitmentsOf(previousFixture).length,
@@ -123,11 +124,21 @@ describe("protocol-adapter (upgraded in place from the deployed build)", () => {
       upgradeAdapter(previous as any, wallet, buffer, spill),
     ));
 
-  it("reads the state the previous build wrote, which the upgrade leaves as it was", async () => {
-    const bytes = (await provider.connection.getAccountInfo(paState))!.data;
-    assert.isTrue(bytes.equals(bytesBefore), "the upgrade leaves the state account's bytes as they were");
-    const state = program.coder.accounts.decode("paStateAccount", bytes);
-    assert.equal(JSON.stringify(state), JSON.stringify(stateBefore), "this build reads every field as written");
+  it("only the owner migrates the state", async () => {
+    const intruder = await funder.fresh(1);
+    await assertFails(migrateState(program, intruder.publicKey).signers([intruder]).rpc(), {
+      program,
+      error: "OwnableUnauthorizedAccount",
+    });
+  });
+
+  it("migrates the state, which keeps every field but the expiry bounds", async () => {
+    await migrateState(program, wallet).rpc();
+    const { data } = (await provider.connection.getAccountInfo(paState))!;
+    const state = program.coder.accounts.decode("paStateAccount", data);
+    const { minExpirySlots: _min, maxExpirySlots: _max, ...kept } = stateBefore;
+    assert.equal(JSON.stringify(state), JSON.stringify({ ...kept, schemaVersion: SCHEMA_VERSION }));
+    await assertFails(migrateState(program, wallet).rpc(), { program, error: "UnsupportedStateSchema" });
   });
 
   it("runs under its owner: unpauses, settles and denies", async () => {

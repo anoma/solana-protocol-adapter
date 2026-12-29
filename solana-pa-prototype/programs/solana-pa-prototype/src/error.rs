@@ -22,24 +22,14 @@ pub enum PAError {
     RootMarkerUnexpected,
 
     // TxData errors
-    #[msg("TxData has expired")]
-    TxDataExpired,
+    // The explicit numbers here and below leave out the codes of removed
+    // errors, so every other error keeps its code.
     #[msg("TxData write exceeds payload capacity")]
-    TxDataBoundsExceeded,
-    #[msg("TxData expires_slot is below minimum (too soon)")]
-    TxDataExpiryTooSoon,
-    #[msg("TxData expires_slot exceeds maximum (too far in future)")]
-    TxDataExpiryTooLate,
-    #[msg("TxData extension must increase expires_slot")]
-    TxDataExtendMustIncrease,
-    #[msg("TxData has not expired yet (permissionless close requires expiration)")]
-    TxDataNotExpired,
-    #[msg("Invalid expiry configuration (min must be < max, within reasonable bounds)")]
-    InvalidExpiryConfig,
+    TxDataBoundsExceeded = 7,
 
     // Data parsing errors
     #[msg("Invalid transaction data")]
-    InvalidTransactionData,
+    InvalidTransactionData = 13,
     /// pa-evm's `EmptyTransactionNotAllowed`: an instance with no actions
     /// would settle without the delta and aggregation proofs proving anything.
     #[msg("The transaction has no actions")]
@@ -48,8 +38,6 @@ pub enum PAError {
     // Proof verification errors
     #[msg("Invalid proof")]
     InvalidProof,
-    // The explicit numbers here and at `PreExistingRoot` leave out the codes of
-    // removed errors, so every other error keeps its code.
     #[msg("Proof selector does not match expected selector")]
     RiscZeroVerifierSelectorMismatch = 17,
     /// pa-evm's `RiscZeroProofTooShort`: the proof is shorter than the four
@@ -114,7 +102,7 @@ pub enum PAError {
     PreExistingRoot = 39,
 
     // State layout
-    #[msg("PAState schema version is not the one this program binary reads; migrate the account first")]
+    #[msg("PAState schema version is not the one this instruction reads")]
     UnsupportedStateSchema,
 
     // Logic-ref denylist

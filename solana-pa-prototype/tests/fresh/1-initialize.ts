@@ -8,6 +8,7 @@
  */
 import { PublicKey } from "@solana/web3.js";
 import { assert } from "chai";
+import { SCHEMA_VERSION } from "../../client/constants";
 import { initializeAdapter } from "../../client/instructions";
 import { upgradeAuthority } from "../../client/upgrade";
 import { PAUSED_MOCK_SELECTOR, VERIFIER_ROUTER_ID, getVerifierEntryPda } from "../../client/verifier";
@@ -108,7 +109,7 @@ describe("protocol-adapter (initialize)", () => {
     assert.equal(events[0].data.newOwner.toBase58(), provider.wallet.publicKey.toBase58(), "to the initial owner");
     assert.deepEqual(Buffer.from(events[1].data.root), PADDING_LEAF, "the empty tree's root");
     assert.deepEqual(Buffer.from(events[2].data.kindTreeRoot), PADDING_LEAF, "the empty kind tree's root");
-    assert.equal(events[3].data.version.toNumber(), 5, "the state's schema version, 5");
+    assert.equal(events[3].data.version.toNumber(), SCHEMA_VERSION, "the state's schema version");
   });
 
   // pa-evm's RISC_ZERO_VERIFIER_ROUTER() and RISC_ZERO_VERIFIER_SELECTOR():
