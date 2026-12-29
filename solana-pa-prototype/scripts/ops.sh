@@ -516,6 +516,9 @@ upgrade_one() {
 upgrade_through_program() {
   local name="$1" program_id output buffer
   program_id="$(get_program_id "$name")"
+  # Before anything is paid for: a build whose verifier is missing or paused
+  # settles nothing.
+  run_ts scripts/upgrade-program.ts check-verifier "$name"
   extend_program_data_if_needed "$name" "$program_id"
   echo "Writing ${name}'s code to a buffer..."
   output="$(solana program write-buffer "target/deploy/${name}.so" --keypair "$WALLET" --url "$RPC_URL" --output json)"

@@ -34,6 +34,7 @@ import {
 import {
   getRouterPda,
   getVerifierEntryPda,
+  GROTH16_SELECTOR,
   GROTH16_VERIFIER_ID,
   MOCK_SELECTOR,
   VERIFIER_ROUTER_ID,
@@ -88,7 +89,7 @@ export function verifierForSelector(selector: Buffer): Verifier {
   const hex = selector.toString("hex");
   switch (hex) {
     // groth_16_verifier (risc0 3.1.0): VerificationError, PairingError
-    case "e71e6620":
+    case GROTH16_SELECTOR.toString("hex"):
       return verifierOf(GROTH16_VERIFIER_ID, 6000, 6003);
     // mock-verifier (programs/mock-verifier, localnet only): ClaimDigestMismatch
     // (it reads no curve points; offset 6600 keeps it disjoint)
