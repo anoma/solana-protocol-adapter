@@ -107,7 +107,7 @@ While the wallet still holds the upgrade authority (before `initialize`), the co
 `upgrade` replaces only the code. The state account (`PAStateAccount`, PDA seed `pa_state`) keeps the bytes that it had. A binary whose account layout is different from the deployed layout cannot read it. The adapter makes this failure explicit, so that nothing misreads old bytes:
 
 - Byte 8 of the account data is the **schema version**. It is the first byte after Anchor's discriminator. `initialize` writes it from `SCHEMA_VERSION` (programs/solana-pa-prototype/src/state.rs, exported in the IDL). It is a layout number, and it changes only when the layout changes.
-- Every instruction that reads the state account refuses it when byte 8 is not the binary's own version. The upload instructions (`txdata_init`, `txdata_write` and `txdata_close`) never load `PAStateAccount`. They continue to work against a different version, whatever the migration status. An upgrade to a binary that changes the layout therefore stops the rest of the adapter until the account is migrated.
+- Every instruction that reads the state account refuses it when byte 8 is not the binary's own version. The exception is `upgrade`, which reads only the owner. The upload instructions (`txdata_init`, `txdata_write` and `txdata_close`) never load `PAStateAccount`. They continue to work against a different version, whatever the migration status. An upgrade to a binary that changes the layout therefore stops the rest of the adapter until the account is migrated.
 - The refusal shows one of two errors, which depend on the bytes of the account. If the old account still deserializes under the layout of the new binary, only the version byte is wrong, and the error is `UnsupportedStateSchema`. If it does not deserialize, Anchor's `AccountDidNotDeserialize` comes first, because account deserialization runs before the constraints. For example, a re-serialization shorter than an earlier one leaves stale bytes past its end. A newer layout reads its appended fields from these bytes. In both cases, the instruction is refused before it runs.
 
 A release that changes the layout ships its migration with it. The migration is the counterpart of the call that pa-evm's owner passes to `upgradeToAndCall`. It is an instruction that runs once, directly after the in-place upgrade of the program and before any other instruction. The account that held the ownership in the previous build signs it. The migration does these steps:
@@ -119,7 +119,7 @@ A release that changes the layout ships its migration with it. The migration is 
 5. It writes the new layout with the new version.
 6. It announces the new schema version with `Initialized`, as OpenZeppelin's `reinitializer(n)` does.
 
-Only the version byte has a fixed offset (byte 8). A new layout can add, remove or reorder the other fields, so the migration must parse the previous layout.
+The version (byte 8), the bump (byte 9) and the owner (bytes 10 to 41) have fixed offsets. A new layout can add, remove or reorder the other fields, so the migration must parse the previous layout.
 
 The migration of this build is `migrate_state`, from schema version 5, which stored the bounds of an upload's expiry, to 6, which has none. The owner signs it. The account shrinks by 16 bytes and keeps its rent. Run it directly after the upgrade:
 
@@ -146,7 +146,7 @@ The layout of the upload accounts (`TxDataAccount`) also changes: the expiry slo
 
 The upgrade first builds the program and writes it to a buffer, so an upload that starts in that time can still stay open. Its uploader then loses only its rent. If you do not upgrade after all, set the limit of the previous build again with `PA_MAX_UPLOAD_SLOTS=216000`. Under a limit of 11 slots, a settlement that needs an upload fails.
 
-Do not skip the migration, and do not return to an earlier build after it. The `upgrade` of a build also reads the state account and refuses another schema version. So a state account in a layout that the running build cannot read also blocks the next upgrade.
+Do not skip the migration. If it fails, upgrade to a corrected build. `upgrade` reads only the owner from the state account, in any schema version, so it continues to work when the build cannot read the rest. Do not return to 2.0.0-rc.17 or an earlier build after the migration: the `upgrade` of those builds refuses another schema version, so the adapter could not be upgraded again.
 
 Tests check the upgrade path from the build that was deployed before this build: `tests/upgrade/<program>.ts`. Each test runs on its own validator, which loads the build in `tests/fixtures/previous/` (its `mock/` directory for the mock suite).
 

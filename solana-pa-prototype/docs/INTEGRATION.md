@@ -171,4 +171,4 @@ The deployed build holds two values, as pa-evm's implementation holds them as im
 
 The state account (`PAStateAccount`, PDA seed `pa_state`) holds its layout number at byte 8 of the account data, directly after the Anchor discriminator. A client can decode the account directly, not through the published IDL. Such a client must compare that byte with the layout that the client was written for before it reads other fields.
 
-Every instruction that reads the account refuses a version other than the version of the program. The exception is the migration instruction of a release. It accepts only the previous version, and rewrites the account in the current layout. So a version mismatch that a client sees means a deployment during a migration, not corrupt data.
+Every instruction that reads the account refuses a version other than the version of the program. There are two exceptions. The migration instruction of a release accepts only the previous version, and rewrites the account in the current layout. `upgrade` reads only the owner, in any version. So a version mismatch that a client sees means a deployment during a migration, not corrupt data.

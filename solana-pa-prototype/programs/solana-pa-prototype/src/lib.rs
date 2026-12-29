@@ -901,15 +901,16 @@ pub struct MigrateState<'info> {
 #[event_cpi]
 #[derive(Accounts)]
 pub struct UpgradeProgram<'info> {
-    #[account(
-        seeds = [PA_STATE_SEED],
-        bump = pa_state.bump,
-        constraint = pa_state.schema_version == SCHEMA_VERSION
-            @ PAError::UnsupportedStateSchema,
-    )]
-    pub pa_state: Account<'info, PAStateAccount>,
+    /// CHECK: Pinned by the seeds and the owning program; only `stored_owner` reads it.
+    /// The state account in any schema version: the owner can replace a build
+    /// that cannot read it, as pa-evm's upgrade reads only the owner.
+    #[account(seeds = [PA_STATE_SEED], bump, owner = crate::ID)]
+    pub pa_state: UncheckedAccount<'info>,
 
-    #[account(constraint = authority.key() == pa_state.owner @ PAError::OwnableUnauthorizedAccount)]
+    #[account(
+        constraint = PAStateAccount::stored_owner(&pa_state.try_borrow_data()?) == Some(authority.key())
+            @ PAError::OwnableUnauthorizedAccount
+    )]
     pub authority: Signer<'info>,
 
     /// CHECK: This program's ProgramData, which the loader rewrites; the

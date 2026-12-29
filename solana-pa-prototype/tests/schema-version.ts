@@ -144,16 +144,6 @@ describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
         run: () => localCloseMarkersBatch(program, provider.wallet.publicKey, []).rpc(),
       },
       {
-        name: "upgrade",
-        run: () =>
-          upgradeAdapter(
-            program,
-            provider.wallet.publicKey,
-            Keypair.generate().publicKey,
-            provider.wallet.publicKey,
-          ).rpc(),
-      },
-      {
         name: "transfer_ownership",
         run: () =>
           localTransferAdapterOwnership(program, provider.wallet.publicKey, Keypair.generate().publicKey).rpc(),
@@ -173,6 +163,22 @@ describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
         await assertFails(c.run(), { program, error: "UnsupportedStateSchema" });
       });
     }
+
+    // The one owner instruction that reads any version, so that the owner can
+    // replace a build that cannot read the state: past the owner check, it
+    // refuses only the account given as the buffer, which is none.
+    it("upgrade reads a foreign schema version, for the owner alone", async () => {
+      const wallet = provider.wallet.publicKey;
+      const stranger = await funder.fresh(1);
+      await assertFails(upgradeAdapter(program, wallet, paState, wallet).rpc(), {
+        program,
+        error: "InvalidUpgradeBuffer",
+      });
+      await assertFails(
+        upgradeAdapter(program, stranger.publicKey, paState, stranger.publicKey).signers([stranger]).rpc(),
+        { program, error: "OwnableUnauthorizedAccount" },
+      );
+    });
 
     // migrate_state reads only the previous schema version's layout.
     it("migrate_state refuses a version other than the previous one", () =>

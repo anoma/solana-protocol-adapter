@@ -32,12 +32,13 @@ pub struct PAStateAccount {
     /// sits at byte 8 of the account data (after Anchor's discriminator) in
     /// every layout: a later binary that changes the layout reads this byte
     /// through an unchecked account to decide whether it may migrate. Every
-    /// instruction that reads this account — all but `initialize`, which
-    /// creates it, `migrate_state`, which requires the previous version, and
-    /// the development-only `dev_set_schema_version` — refuses an account
-    /// whose version is not `SCHEMA_VERSION`. A layout change bumps the
-    /// constant and may add, remove or reorder the other fields:
-    /// `migrate_state` parses the previous layout explicitly.
+    /// instruction that reads this account refuses one whose version is not
+    /// `SCHEMA_VERSION`, except `migrate_state`, which requires the previous
+    /// version, `upgrade`, which reads the owner in any version
+    /// (`stored_owner`), and the development-only `dev_set_schema_version`.
+    /// A layout change bumps the constant and may add, remove or reorder the
+    /// fields after `owner`, which `migrate_state` parses explicitly; the
+    /// fields up to `owner` keep their place in every layout.
     pub schema_version: u8,
     pub bump: u8,
     /// The adapter's owner, as OpenZeppelin's `OwnableUpgradeable` stores
@@ -79,6 +80,15 @@ pub struct PAStateAccount {
 }
 
 impl PAStateAccount {
+    /// The owner that the state account's `data` holds, in any schema
+    /// version: `owner` keeps its place in every layout.
+    pub fn stored_owner(data: &[u8]) -> Option<Pubkey> {
+        let (_version_and_bump, rest) = data
+            .strip_prefix(Self::DISCRIMINATOR)?
+            .split_first_chunk::<2>()?;
+        rest.first_chunk::<32>().copied().map(Pubkey::from)
+    }
+
     /// The account at full depth, every frontier level filled, with empty
     /// denylists.
     pub const MAX_SPACE: usize = Self::DISCRIMINATOR.len() + Self::INIT_SPACE;

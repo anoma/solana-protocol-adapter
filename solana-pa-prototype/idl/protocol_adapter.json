@@ -1176,6 +1176,10 @@
       "accounts": [
         {
           "name": "pa_state",
+          "docs": [
+            "The state account in any schema version: the owner can replace a build",
+            "that cannot read it, as pa-evm's upgrade reads only the owner."
+          ],
           "pda": {
             "seeds": [
               {
@@ -2199,12 +2203,13 @@
               "sits at byte 8 of the account data (after Anchor's discriminator) in",
               "every layout: a later binary that changes the layout reads this byte",
               "through an unchecked account to decide whether it may migrate. Every",
-              "instruction that reads this account — all but `initialize`, which",
-              "creates it, `migrate_state`, which requires the previous version, and",
-              "the development-only `dev_set_schema_version` — refuses an account",
-              "whose version is not `SCHEMA_VERSION`. A layout change bumps the",
-              "constant and may add, remove or reorder the other fields:",
-              "`migrate_state` parses the previous layout explicitly."
+              "instruction that reads this account refuses one whose version is not",
+              "`SCHEMA_VERSION`, except `migrate_state`, which requires the previous",
+              "version, `upgrade`, which reads the owner in any version",
+              "(`stored_owner`), and the development-only `dev_set_schema_version`.",
+              "A layout change bumps the constant and may add, remove or reorder the",
+              "fields after `owner`, which `migrate_state` parses explicitly; the",
+              "fields up to `owner` keep their place in every layout."
             ],
             "type": "u8"
           },
