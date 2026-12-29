@@ -33,8 +33,6 @@ fn state_holding(tree: &CommitmentTreeState) -> PAStateAccount {
         next_index: tree.next_index,
         current_depth: tree.current_depth,
         frontier: tree.frontier.clone(),
-        min_expiry_slots: 10,
-        max_expiry_slots: 1000,
         denied_consumed_logic_refs: vec![],
         denied_created_logic_refs: vec![],
     }
