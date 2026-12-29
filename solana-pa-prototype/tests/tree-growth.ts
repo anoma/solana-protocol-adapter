@@ -110,8 +110,8 @@ describe("protocol-adapter (Tree growth and multi-settlement)", () => {
   });
 
   it("retains a root marker for the v2 settlement's resulting root", async () => {
-    // `newRootMarker` is a required named account, so the v2 settlement above
-    // could not have succeeded without supplying it. This checks that one
+    // The v2 settlement above creates a resource, so it could not have
+    // succeeded without its `newRootMarker`. This checks that one
     // instance, for the root the v2 settlement produced.
     const info = await provider.connection.getAccountInfo(deriveRootPda(v2Root));
     assert.ok(info, "Root marker should exist for the root the v2 settlement produced");
@@ -168,21 +168,6 @@ describe("protocol-adapter (Tree growth and multi-settlement)", () => {
     assert.equal(state.nextIndex.toNumber(), nextIndexBefore + 1);
   });
 
-  // A settlement that creates nothing produces no root, so no marker account
-  // belongs to it.
-  it("rejects a root marker passed with a settlement that creates nothing", async () => {
-    const fixture = await loadFixture("batch_groth16_consume_only.json");
-    const { root } = await program.account.paStateAccount.fetch(paState);
-    await assertFails(
-      uploadAndSettle(
-        Buffer.from(fixture.tx_b64, "base64"),
-        buildSettleRemainingAccounts(deriveNullifierAccounts(fixture.consumed_nullifiers_b64)),
-        { newRootMarker: deriveRootPda(Buffer.from(root)) },
-      ),
-      { program, error: "RootMarkerUnexpected" },
-    );
-  });
-
   // A transaction that creates no resource appends nothing, so the tree and
   // its latest root stay as they are and no root is recorded, as the EVM
   // adapter skips adding a root when none was produced. Settled after the
@@ -191,14 +176,22 @@ describe("protocol-adapter (Tree growth and multi-settlement)", () => {
     const before = await program.account.paStateAccount.fetch(paState);
     assert.isAbove(before.nextIndex.toNumber(), 0, "the tree has grown");
 
-    const sig = await settleUnsettledFixture("batch_groth16_consume_only.json");
+    await assertFixtureUnsettled("batch_groth16_consume_only.json");
+    const fixture = await loadFixture("batch_groth16_consume_only.json");
+    const [nullifierMarker] = deriveNullifierAccounts(fixture.consumed_nullifiers_b64);
+    // No root is produced, so the marker account passed is not needed.
+    const unneededMarker = deriveRootPda(Buffer.alloc(32, 0xee));
+    const sig = await uploadAndSettle(
+      Buffer.from(fixture.tx_b64, "base64"),
+      buildSettleRemainingAccounts([nullifierMarker]),
+      { newRootMarker: unneededMarker },
+    );
+    assert.isNull(await provider.connection.getAccountInfo(unneededMarker), "the unneeded marker is not created");
 
     const after = await program.account.paStateAccount.fetch(paState);
     assert.equal(after.nextIndex.toNumber(), before.nextIndex.toNumber(), "no leaf is appended");
     assert.deepEqual(after.root, before.root, "the latest root is unchanged");
 
-    const fixture = await loadFixture("batch_groth16_consume_only.json");
-    const [nullifierMarker] = deriveNullifierAccounts(fixture.consumed_nullifiers_b64);
     assert.isNotNull(
       await provider.connection.getAccountInfo(nullifierMarker.pubkey),
       "the consumed resource's nullifier is recorded",

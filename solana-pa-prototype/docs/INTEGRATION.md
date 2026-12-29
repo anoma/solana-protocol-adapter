@@ -155,7 +155,7 @@ Transaction builders must follow these rules:
 - A settlement that creates commitments must pass the marker address of the **new** root as the optional `new_root_marker` account (writable) of `execute` or `execute_from_txdata`. This account is not part of `remaining_accounts`. To compute the new root, apply the commitments of the transaction to the current tree.
   - If the account is missing, the settlement fails with `RootMarkerMissing`.
   - If the address does not match the root after the settlement, the settlement fails with `RootPdaMismatch`.
-  - A settlement that creates nothing produces no root, and must omit `new_root_marker`. If it passes one, it fails with `RootMarkerUnexpected`.
+  - A settlement that creates nothing produces no root and needs no `new_root_marker`. If it passes one, the PA ignores it.
 - The PA creates the marker at that address permanently. Every past root stays valid. So a builder can target a root while other settlements add to the tree.
 
 Production binaries contain no instruction that deletes markers. Development builds have a teardown instruction, which production builds do not compile in. The build process enforces this, not the chain. `dev.sh release-build` verifies that the instruction is absent.

@@ -18,8 +18,6 @@ pub enum PAError {
     RootPdaMismatch,
     #[msg("Settlement creates commitments but passes no root marker")]
     RootMarkerMissing,
-    #[msg("Settlement creates no commitments but passes a root marker")]
-    RootMarkerUnexpected,
 
     // TxData errors
     // The explicit numbers here and below leave out the codes of removed

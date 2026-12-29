@@ -541,12 +541,11 @@ The adapter expects `remaining_accounts` in this order:
 The **new root marker PDA** is not part of `remaining_accounts`. It is the optional named account `new_root_marker` of `execute` and `execute_from_txdata` (writable).
 
 - A settlement that creates commitments must pass the marker PDA of the root after the settlement.
-- A settlement that creates nothing makes no root, and it must not pass the marker.
+- A settlement that creates nothing makes no root and needs no marker. The adapter ignores one that it passes.
 
 The adapter fails in these cases:
 
 - `RootMarkerMissing`: a required marker is missing.
-- `RootMarkerUnexpected`: a marker is passed where none is allowed.
 - `RootPdaMismatch`: the marker is at a different address.
 
 ---
