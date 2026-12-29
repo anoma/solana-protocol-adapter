@@ -19,7 +19,7 @@ The SPL token forwarder that this adapter serves, `34kd782wMwzkdwGFS5jfGGdTAz8zb
 
 - **rc.18 release 2026-12-29:**
   1. Paused from a checkout of `contracts/v2.0.0-rc.17` (`dev.sh pause`, slot 538511063, `4q9hpHks1BhQioVtHpfPqTRsEp38FWGAW1F9ivKNDvv89g24f47ScVUg97veKkWUm5CWPonKCmfwz82bfRsN7QwF`).
-  2. Lowered the longest upload expiry to 11 slots (`PA_MAX_UPLOAD_SLOTS=11 dev.sh close-uploads`, slot 538511164, `3rgH6r5fFyN7KnQh2kTwyLwDSLSARvQM93isyaL1ccKaGfassGhEU9caJEsz1ecLE6rCfZu4TZuHiWBshkzY6fod`). No upload was open.
+  2. Lowered the bounds of the upload expiry from 100 and 216,000 slots to 10 and 11 (`PA_MAX_UPLOAD_SLOTS=11 dev.sh close-uploads`, slot 538511164, `3rgH6r5fFyN7KnQh2kTwyLwDSLSARvQM93isyaL1ccKaGfassGhEU9caJEsz1ecLE6rCfZu4TZuHiWBshkzY6fod`). No upload was open.
   3. Upgraded in place through its own `upgrade`, signed by the owner, to `contracts/v2.0.0-rc.18` `17aa590` (`dev.sh upgrade pa`, slot 538511326, `2YsoD3X2a2R9bo3eWoucPMjhXLp55wuG98VN2P5cKrEeaXSYWau52yTBpypSE5oA3eE753Qu6EC1gXgtGQqavTpU`). This is protocol-adapter 2.0.0-rc.18 on arm-risc0 2.1.0. It verifies risc0 3.2.0 proofs through the router under selector `0x2f34b762`. The binary is the deterministic `solana-verify` build, executable hash `fb31aeb09d454c6265eb0b436e9f3710e4e20a4ba9a6721ea153c831eaf134d1`. `verify-build --cluster devnet` matched it against the deployed program. The program data shrank to 530,528 bytes of code.
   4. `migrate_state` to PAState schema 6 (`dev.sh migrate-state`, slot 538511421, `3UUjNMgBPS3h2yMFnPgKkPz3UckfLWJBdXhKazXXszgPTaG4sPmyBuBUAeC6GWZ86e6N33DcvUxrWMNE4saCxASj`). It removed the two bounds of the upload expiry. All other fields kept their values.
   5. The SPL token forwarder was then upgraded (see the record of its repository).
