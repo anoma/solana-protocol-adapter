@@ -152,6 +152,19 @@ pub struct ForwardCall<'info> {
 }
 ```
 
+### Accept Calls Only From the Adapter
+
+If a direct call to your forwarder could do harm, for example move tokens, refuse every caller except the adapter. An EVM forwarder compares `msg.sender` with the address of the adapter. Solana has no `msg.sender`, so the `protocol-adapter` crate has the check:
+
+```rust
+require!(
+    protocol_adapter::caller::is_called_by(&config.protocol_adapter, &ctx.accounts.ix_sysvar),
+    ErrorCode::ProtocolAdapterMismatch
+);
+```
+
+`ix_sysvar` is the instructions sysvar. The check also refuses a call that reaches the forwarder through another program.
+
 ### Call Format and Output Rules
 
 1. **Instruction discriminator**: The adapter calls with Anchor's discriminator: `sha256("global:forward_call")[..8]` = `0x9faae00afd696cde`.

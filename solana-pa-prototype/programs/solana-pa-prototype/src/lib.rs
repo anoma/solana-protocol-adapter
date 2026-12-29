@@ -106,6 +106,7 @@ fn allocate_from(pos: usize, floor: usize, layout: std::alloc::Layout) -> Option
     (next_pos >= floor).then_some(next_pos)
 }
 
+pub mod caller;
 pub mod error;
 pub mod events;
 pub mod external_calls;
