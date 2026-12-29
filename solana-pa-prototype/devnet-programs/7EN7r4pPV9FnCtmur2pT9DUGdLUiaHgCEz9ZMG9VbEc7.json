@@ -1,0 +1,14 @@
+{
+  "pubkey": "7EN7r4pPV9FnCtmur2pT9DUGdLUiaHgCEz9ZMG9VbEc7",
+  "account": {
+    "lamports": 878840,
+    "data": [
+      "ZveUniGZZF0vNLdi6HoXOwv580Lx4QTRjpK5Jw0K7FvIOaSF7Y6/8mf7uyMA",
+      "base64"
+    ],
+    "owner": "BetEAE4npinksQBxvqUN1KkCVjYFJywWao45MSWtp5yg",
+    "executable": false,
+    "rentEpoch": 18446744073709551615,
+    "space": 45
+  }
+}
