@@ -101,6 +101,8 @@ async function main() {
     );
   }
   console.log(left.length === 0 ? "✅ No upload is open" : `⏳ ${left.length} uploads are open at slot ${slot}`);
+  const expired = left.filter(({ account }) => isPastSlot(slot, account.expiresSlot)).length;
+  if (expired > 0) throw new Error(`${expired} expired uploads could not be closed`);
 }
 
 runScript("Closing the uploads failed", main);
