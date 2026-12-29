@@ -218,16 +218,16 @@ fn adapter_idl_instructions() -> anyhow::Result<Vec<(String, Vec<u8>)>> {
 mod tests {
     use super::*;
     use anoma_pa_solana_client::contract::ProtocolAdapterInstance;
+    use anoma_pa_solana_client::pda::AdapterVerifier;
     use solana_rpc_client::nonblocking::rpc_client::RpcClient;
 
     const ADAPTER: Pubkey = Pubkey::new_from_array([1; 32]);
     const FORWARDER: Pubkey = Pubkey::new_from_array([3; 32]);
     const KEY: Pubkey = Pubkey::new_from_array([5; 32]);
-    const VERIFIER: anoma_pa_solana_client::AdapterVerifier =
-        anoma_pa_solana_client::AdapterVerifier {
-            router: KEY,
-            selector: [1; 4],
-        };
+    const VERIFIER: AdapterVerifier = AdapterVerifier {
+        router: KEY,
+        selector: [1; 4],
+    };
 
     fn refused(cluster: &LiveCluster, ix: Instruction, expected: &str) {
         let error = format!("{:#}", cluster.check(&[ix]).expect_err(expected));
@@ -330,7 +330,7 @@ mod tests {
         let cluster = LiveCluster::new(ADAPTER);
         let rpc = RpcClient::new("http://127.0.0.1:1".to_string());
         let instance = ProtocolAdapterInstance::new(ADAPTER, &rpc);
-        let accounts = || anoma_pa_solana_client::SettlementAccounts {
+        let accounts = || anoma_pa_solana_client::instructions::SettlementAccounts {
             new_root_marker: None,
             verifier_router_program: KEY,
             router: KEY,

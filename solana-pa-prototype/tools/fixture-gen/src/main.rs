@@ -1,8 +1,8 @@
 use anchor_lang::prelude::{borsh, AnchorDeserialize as BorshDeserialize, Pubkey};
+use anoma_pa_solana_client::constants::MOCK_SELECTOR;
 use anoma_pa_solana_client::generated::protocol_adapter::types as adapter;
 use anoma_pa_solana_client::merkle::merkle_path;
 use anoma_pa_solana_client::settlement::{encoded, settled_resources};
-use anoma_pa_solana_client::MOCK_SELECTOR;
 use anoma_pa_testkit::environment::Prover as _;
 use anoma_pa_testkit::fixtures::passthrough::{PASSTHROUGH_LOGIC_PK, PASSTHROUGH_LOGIC_VK};
 use anoma_pa_testkit::prover::{LocalProver, QueueProver, Risc0Prover};

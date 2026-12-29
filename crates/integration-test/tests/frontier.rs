@@ -4,9 +4,9 @@
 //! the adapter's root, before and after the leaves a settlement adds. And the
 //! client's replay of the settled commitments is the adapter's tree.
 
-use anoma_pa_solana_client::CommitmentTreeState;
 use anoma_pa_solana_client::generated::protocol_adapter::accounts::PAStateAccount;
 use anoma_pa_solana_client::generated::protocol_adapter::constants::SCHEMA_VERSION;
+use anoma_pa_solana_client::merkle::CommitmentTreeState;
 use anoma_pa_solana_integration_test::commitment_tree::from_state;
 use anoma_pa_solana_integration_test::envs::local::Environment as SolanaLocalEnv;
 use anoma_pa_testkit::fixtures::ordered::{self, Logic, ResourceSpec};

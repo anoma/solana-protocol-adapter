@@ -18,7 +18,9 @@ use anoma_pa_solana_client::submission::{
     read_adapter_verifier, read_verifier_program, settlement_failure,
 };
 use anoma_pa_solana_client::{
-    AdapterVerifier, TXDATA_EXPIRY_SLOTS_DEFAULT, cpi_event_discriminator, decode_cpi_event,
+    constants::TXDATA_EXPIRY_SLOTS_DEFAULT,
+    events::{cpi_event_discriminator, decode_cpi_event},
+    pda::AdapterVerifier,
 };
 use anoma_pa_testkit::commitment_tree::FrontierCommitmentTree;
 use anoma_pa_testkit::environment::{
@@ -628,7 +630,7 @@ mod tests {
 
     use super::*;
     use crate::executed::emitted;
-    use anoma_pa_solana_client::SettlementAccounts;
+    use anoma_pa_solana_client::instructions::SettlementAccounts;
 
     const ADAPTER: Pubkey = Pubkey::new_from_array([1; 32]);
     const VERIFIER: Pubkey = Pubkey::new_from_array([2; 32]);

@@ -4,6 +4,7 @@
 //! commitments added.
 
 use anchor_lang::Discriminator;
+use anoma_pa_solana_client::constants::TXDATA_EXPIRY_SLOTS_DEFAULT;
 use anoma_pa_solana_client::generated::protocol_adapter::client::args;
 use anoma_pa_solana_integration_test::envs::local::Environment as SolanaLocalEnv;
 use anoma_pa_solana_integration_test::fixtures::oversized_passthrough;
@@ -105,7 +106,7 @@ async fn a_consumer_deploys_its_program_and_sends_its_setup() -> anyhow::Result<
         rpc.get_account(&program).await?.executable,
         "the deployed program is not executable"
     );
-    let program_data = anoma_pa_solana_client::derive_program_data_address(&program);
+    let program_data = anoma_pa_solana_client::pda::derive_program_data_address(&program);
     let data = rpc.get_account_data(&program_data).await?;
     let metadata = UpgradeableLoaderState::size_of_programdata_metadata();
     let state: UpgradeableLoaderState = bincode::deserialize(&data[..metadata])?;
@@ -171,7 +172,7 @@ async fn an_upload_an_earlier_run_left_open_does_not_block_the_next_runs() -> an
         &env.protocol_adapter.payer_pubkey(),
         0,
         1,
-        slot + anoma_pa_solana_client::TXDATA_EXPIRY_SLOTS_DEFAULT,
+        slot + TXDATA_EXPIRY_SLOTS_DEFAULT,
     );
     env.send(&[left_open], &[])
         .await
@@ -212,10 +213,11 @@ async fn a_settlement_another_submitter_made_does_not_stop_the_harness() -> anyh
 
     let other = prove_actions(&env, &trivial::build_many(1, 83)?).await?;
     let slot = env.protocol_adapter.rpc.get_slot().await?;
-    let plan = env.protocol_adapter.prepare(other).await?.plan_settlement(
-        0,
-        slot + anoma_pa_solana_client::TXDATA_EXPIRY_SLOTS_DEFAULT,
-    )?;
+    let plan = env
+        .protocol_adapter
+        .prepare(other)
+        .await?
+        .plan_settlement(0, slot + TXDATA_EXPIRY_SLOTS_DEFAULT)?;
     anyhow::ensure!(
         plan.upload.is_none(),
         "the other submitter's settlement needs an upload: the test needs one that is inline"
@@ -297,7 +299,7 @@ async fn a_settlement_too_large_for_one_transaction_settles_from_an_upload() -> 
     );
     // The upload is closed after the settlement.
     let upload_id = u64::from_le_bytes(data[8..16].try_into()?);
-    let (tx_data, _) = anoma_pa_solana_client::derive_tx_data_pda(
+    let (tx_data, _) = anoma_pa_solana_client::pda::derive_tx_data_pda(
         &env.protocol_adapter.program,
         &env.protocol_adapter.payer_pubkey(),
         upload_id,
