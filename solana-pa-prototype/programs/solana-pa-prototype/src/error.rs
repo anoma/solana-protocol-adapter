@@ -48,10 +48,10 @@ pub enum PAError {
     // Proof verification errors
     #[msg("Invalid proof")]
     InvalidProof,
-    #[msg("Verifier router call failed (verifier may be estopped)")]
-    VerifierRouterFailed,
+    // The explicit numbers here and at `PreExistingRoot` leave out the codes of
+    // removed errors, so every other error keeps its code.
     #[msg("Proof selector does not match expected selector")]
-    RiscZeroVerifierSelectorMismatch,
+    RiscZeroVerifierSelectorMismatch = 17,
     /// pa-evm's `RiscZeroProofTooShort`: the proof is shorter than the four
     /// bytes of a selector.
     #[msg("The aggregation proof is shorter than a RISC Zero verifier selector")]
@@ -108,20 +108,10 @@ pub enum PAError {
     #[msg("Commitment tree is full (2^32 leaves)")]
     TreeMaxDepthReached,
 
-    // Close errors
-    #[msg("Account is not owned by this program")]
-    InvalidMarker,
-
-    // Marker creation
-    #[msg("Marker address is held by an unexpected owner")]
-    MarkerUnexpectedOwner,
-    #[msg("Marker address already contains data")]
-    MarkerUnexpectedData,
-
     // Root retention
     /// pa-evm's `PreExistingRoot`.
     #[msg("The commitment tree root is already stored")]
-    PreExistingRoot,
+    PreExistingRoot = 39,
 
     // State layout
     #[msg("PAState schema version is not the one this program binary reads; migrate the account first")]

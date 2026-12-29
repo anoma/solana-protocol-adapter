@@ -23,8 +23,7 @@ macro_rules! make_account_info {
 }
 pub(crate) use make_account_info;
 
-/// Like `make_account_info!` but with caller-supplied account data, for testing
-/// the reject-on-data branch of marker creation.
+/// Like `make_account_info!` but with caller-supplied account data.
 macro_rules! make_account_info_with_data {
     ($name:ident, $key:expr, owner: $owner:expr, lamports: $lamports:expr,
      data: $data:expr, signer: $signer:expr, writable: $writable:expr,
