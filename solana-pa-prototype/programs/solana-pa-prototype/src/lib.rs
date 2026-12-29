@@ -613,8 +613,14 @@ pub mod protocol_adapter {
         require!(ctx.accounts.pa_state.paused, PAError::ExpectedPause);
         let authority_info = ctx.accounts.authority.to_account_info();
         for marker in ctx.remaining_accounts {
-            require!(marker.owner == &crate::ID, PAError::InvalidMarker);
-            require!(marker.data_is_empty(), PAError::InvalidMarker);
+            require!(
+                marker.owner == &crate::ID,
+                anchor_lang::error::ErrorCode::AccountOwnedByWrongProgram
+            );
+            require!(
+                marker.data_is_empty(),
+                anchor_lang::error::ErrorCode::ConstraintSpace
+            );
             let marker_lamports = marker.lamports();
             **marker.lamports.borrow_mut() = 0;
             **authority_info.lamports.borrow_mut() = authority_info
@@ -863,8 +869,7 @@ fn execute_settlement(
         prepared.seal,
         prepared.image_id,
         prepared.journal_digest,
-    )
-    .map_err(|_| error!(PAError::VerifierRouterFailed))?;
+    )?;
 
     // A transaction that creates nothing leaves the tree, and so its latest
     // root, untouched: there is no new root to record, as pa-evm adds no root

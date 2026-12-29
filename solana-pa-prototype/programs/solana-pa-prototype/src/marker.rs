@@ -10,14 +10,11 @@
 //! Because a program-derived address is off-curve, only this program can
 //! `allocate` or `assign` there. The only state an outside party can reach is
 //! System-owned with zero data, which this primitive adopts: it tops up any
-//! shortfall, allocates the account's space and assigns ownership. Every other
-//! state fails closed.
+//! shortfall, allocates the account's space and assigns ownership.
 
-use crate::error::PAError;
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::invoke_signed;
 use anchor_lang::solana_program::system_instruction;
-use anchor_lang::system_program;
 
 /// Create the PDA `marker` with `space` bytes of data, adopting a System-owned
 /// empty placeholder if one is already funded at that address.
@@ -35,12 +32,6 @@ pub fn create_or_adopt_pda<'info>(
     space: usize,
     lamports: u64,
 ) -> Result<()> {
-    require!(
-        marker.owner == &system_program::ID,
-        PAError::MarkerUnexpectedOwner
-    );
-    require!(marker.data_is_empty(), PAError::MarkerUnexpectedData);
-
     let current = marker.lamports();
 
     if current == 0 {
