@@ -133,7 +133,7 @@
           "name": "new_root_marker",
           "docs": [
             "Cannot use a seeds constraint: the address depends on the resulting root,",
-            "which is only known after commitments are appended. Absent when the",
+            "which is only known after commitments are appended. Not needed when the",
             "settlement creates nothing and so produces no root."
           ],
           "writable": true,
@@ -250,7 +250,7 @@
           "name": "new_root_marker",
           "docs": [
             "Cannot use a seeds constraint: the address depends on the resulting root,",
-            "which is only known after commitments are appended. Absent when the",
+            "which is only known after commitments are appended. Not needed when the",
             "settlement creates nothing and so produces no root."
           ],
           "writable": true,
@@ -1555,11 +1555,6 @@
       "code": 6004,
       "name": "RootMarkerMissing",
       "msg": "Settlement creates commitments but passes no root marker"
-    },
-    {
-      "code": 6005,
-      "name": "RootMarkerUnexpected",
-      "msg": "Settlement creates no commitments but passes a root marker"
     },
     {
       "code": 6007,
