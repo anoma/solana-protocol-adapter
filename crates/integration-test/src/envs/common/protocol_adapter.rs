@@ -468,7 +468,6 @@ fn refusal_for(error: ProtocolAdapterError) -> Option<Refusal> {
         ProtocolAdapterError::NullifierPdaMismatch
         | ProtocolAdapterError::RootPdaMismatch
         | ProtocolAdapterError::RootMarkerMissing
-        | ProtocolAdapterError::RootMarkerUnexpected
         | ProtocolAdapterError::TxDataBoundsExceeded
         | ProtocolAdapterError::InvalidTransactionData
         | ProtocolAdapterError::EmptyTransactionNotAllowed

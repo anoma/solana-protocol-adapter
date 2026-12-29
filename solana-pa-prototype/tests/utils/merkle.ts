@@ -61,7 +61,7 @@ function computeRootAfterAppend(state: TreeState, leaves: Buffer[]): Buffer {
 /**
  * The marker PDA of the root the adapter will hold after appending
  * `createdCommitments`, or null when there are none: a settlement that
- * creates nothing produces no root and takes no marker. The produced root is
+ * creates nothing produces no root and needs no marker. The produced root is
  * only known after the append, so a submitter fetches the tree state and
  * replays the appends locally (merkle.rs `push`, including the
  * expand-after-fill growth step, then `current_root`).

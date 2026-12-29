@@ -1394,7 +1394,7 @@ dependencies = [
 [[package]]
 name = "anoma-pa-solana-bindings"
 version = "0.16.1"
-source = "git+https://github.com/anoma/anoma-pa-solana-client?rev=974e9cf44d33dd702128a2ab4c2773b260f7a7be#974e9cf44d33dd702128a2ab4c2773b260f7a7be"
+source = "git+https://github.com/anoma/anoma-pa-solana-client?rev=4077c6581554343cf595e23e16a5194350200480#4077c6581554343cf595e23e16a5194350200480"
 dependencies = [
  "agave-feature-set",
  "anchor-lang",

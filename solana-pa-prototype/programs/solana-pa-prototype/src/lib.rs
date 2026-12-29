@@ -652,7 +652,7 @@ fn resize_account<'info>(
 ///
 /// Historical root marker PDAs are found by key scan, so they may appear at any index.
 /// The marker for the root the settlement produces is `new_root_marker`, not part of
-/// `remaining`; a settlement that creates nothing produces no root and takes no marker.
+/// `remaining`; a settlement that creates nothing produces no root and needs no marker.
 struct SettlementAccounts<'a, 'info> {
     pa_state: AccountInfo<'info>,
     payer: AccountInfo<'info>,
@@ -790,13 +790,9 @@ fn execute_settlement(
     // when none was produced. Every settlement that appends commitments
     // retains its resulting root so that concurrently constructed
     // transactions stay valid as the tree advances; Solana cannot create an
-    // undeclared account, so the marker is required then.
-    if created_count == 0 {
-        require!(
-            accounts.new_root_marker.is_none(),
-            PAError::RootMarkerUnexpected
-        );
-    } else {
+    // undeclared account, so the marker is required then. Without a new root,
+    // a marker account that was passed is left untouched.
+    if created_count > 0 {
         state.root = merkle::current_root(state).into();
         let new_root = state.root;
         let new_root_marker = accounts.new_root_marker.ok_or(PAError::RootMarkerMissing)?;
@@ -1001,7 +997,7 @@ pub struct Execute<'info> {
 
     /// CHECK: Validated at runtime against the root produced by this settlement.
     /// Cannot use a seeds constraint: the address depends on the resulting root,
-    /// which is only known after commitments are appended. Absent when the
+    /// which is only known after commitments are appended. Not needed when the
     /// settlement creates nothing and so produces no root.
     #[account(mut)]
     pub new_root_marker: Option<UncheckedAccount<'info>>,
@@ -1046,7 +1042,7 @@ pub struct ExecuteFromTxData<'info> {
 
     /// CHECK: Validated at runtime against the root produced by this settlement.
     /// Cannot use a seeds constraint: the address depends on the resulting root,
-    /// which is only known after commitments are appended. Absent when the
+    /// which is only known after commitments are appended. Not needed when the
     /// settlement creates nothing and so produces no root.
     #[account(mut)]
     pub new_root_marker: Option<UncheckedAccount<'info>>,
