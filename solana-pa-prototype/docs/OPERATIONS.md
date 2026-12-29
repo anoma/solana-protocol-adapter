@@ -130,9 +130,19 @@ The migration of this build is `migrate_state`, from schema version 5, which sto
 
 The layout of the upload accounts (`TxDataAccount`) also changes: the expiry slot is removed. This build cannot read an upload that the previous build created, and its authority could not close it to get the rent back. So make sure that no upload is open before the upgrade:
 
-1. Pause from a checkout of the release that the deployment runs.
-2. List the program's `TxDataAccount` accounts. Wait until their authorities close them. After an upload expires, close it with `txdata_close_expired` of the previous build. The rent goes to its authority.
-3. Upgrade when no upload account is left.
+1. At least a day before the upgrade, lower the longest expiry. New uploads then expire in a few minutes, and a settlement still has enough time. Uploads that are already open keep their expiry, which the previous limit bounds (24 hours by default):
+
+   ```sh
+   PA_MAX_UPLOAD_SLOTS=1000 ./scripts/dev.sh close-uploads --cluster <c>   # owner wallet
+   ```
+
+2. For the upgrade, pause from a checkout of the release that the deployment runs. A pause does not stop uploads. So lower the limit to 11 slots. After that, almost no new upload can start, and an extension gains almost no time:
+
+   ```sh
+   PA_MAX_UPLOAD_SLOTS=11 ./scripts/dev.sh close-uploads --cluster <c>     # owner wallet
+   ```
+
+3. The command also closes every expired upload and lists the open ones. The rent goes to the uploader. Repeat it until no upload is open, and then upgrade immediately.
 
 Do not skip the migration, and do not return to an earlier build after it. The `upgrade` of a build also reads the state account and refuses another schema version. So a state account in a layout that the running build cannot read also blocks the next upgrade.
 
