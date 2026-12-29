@@ -15,7 +15,7 @@ import { readFileSync } from "fs";
 import { PREVIOUS_SCHEMA_VERSION } from "../client/constants";
 import { derivePaStatePda, deriveTxDataPda } from "../client/pda";
 import { confirmedProvider } from "../client/provider";
-import { requireEnv, runScript } from "./cli-utils";
+import { isPastSlot, requireEnv, runScript } from "./cli-utils";
 
 /** The previous build's `MIN_ALLOWED_EXPIRY`, the lowest minimum it takes; the maximum must lie above it. */
 const MIN_EXPIRY_SLOTS = 10;
@@ -80,7 +80,7 @@ async function main() {
 
   const slot = await connection.getSlot("confirmed");
   for (const { publicKey: txData, account } of await openUploads()) {
-    if (account.expiresSlot.gten(slot)) continue;
+    if (!isPastSlot(slot, account.expiresSlot)) continue;
     // One upload that cannot be closed, or that its uploader closed first,
     // does not stop the others; the list below shows what is left.
     try {

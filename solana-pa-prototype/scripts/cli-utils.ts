@@ -4,6 +4,7 @@
  * missing or malformed one throws an error saying what it is and why nothing
  * is guessed. `runScript` prints it and exits non-zero.
  */
+import { BN } from "@anchor-lang/core";
 import { PublicKey } from "@solana/web3.js";
 
 /**
@@ -32,6 +33,11 @@ function exitFlushed(code: number): void {
 export function fail(message: string): never {
   console.error(`❌ ${message}`);
   process.exit(1);
+}
+
+/** Whether slot `now` lies after `slot`. */
+export function isPastSlot(now: number, slot: BN): boolean {
+  return new BN(now).gt(slot);
 }
 
 export function requireEnv(name: string, what: string): string {
