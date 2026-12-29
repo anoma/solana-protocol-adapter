@@ -30,7 +30,7 @@ e2e = [
 anchor-lang = "1.2.2"
 # The client at the commit whose PA_COMMIT.txt names this adapter without upload
 # expiry; its next release replaces it.
-anoma-pa-solana-client = { package = "anoma-pa-solana-bindings", git = "https://github.com/anoma/anoma-pa-solana-client", rev = "da45b4dbba5a669f94713cf2fbcd462367dea4b5", features = [
+anoma-pa-solana-client = { package = "anoma-pa-solana-bindings", git = "https://github.com/anoma/anoma-pa-solana-client", rev = "01477a499baab7c447495e917c4afa440ae0946d", features = [
   "estimate",
 ] }
 anoma-pa-testkit = { git = "https://github.com/anoma/pa-testkit", rev = "63f8ef88f21409972b31deef76710526d6be5525", default-features = false, features = [
