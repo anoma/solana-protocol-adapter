@@ -6,10 +6,13 @@ import { AccountInfo, PublicKey } from "@solana/web3.js";
 import routerIdl from "../idls/verifier_router.json";
 
 export const VERIFIER_ROUTER_ID = new PublicKey("BetEAE4npinksQBxvqUN1KkCVjYFJywWao45MSWtp5yg");
-/** risc0 3.1.0's Groth16 selector. */
-export const GROTH16_SELECTOR = Buffer.from([0xe7, 0x1e, 0x66, 0x20]);
+/** risc0 3.2.0's Groth16 selector. */
+export const GROTH16_SELECTOR = Buffer.from([0x2f, 0x34, 0xb7, 0x62]);
 /** The verifier the router routes GROTH16_SELECTOR to. */
-export const GROTH16_VERIFIER_ID = new PublicKey("5RrWAZFxm9biQ1PxD6azhevG2popHEC3gDJnZ4YoK1Ba");
+export const GROTH16_VERIFIER_ID = new PublicKey("GeVZgoBa62rQrSoXpG3WjM66xMLPt93ZsYvDtVdK3Zvr");
+/** risc0 3.1.0's selector and verifier, which the deployed build that tests/upgrade/ starts from verifies with. */
+export const PREVIOUS_GROTH16_SELECTOR = Buffer.from([0xe7, 0x1e, 0x66, 0x20]);
+export const PREVIOUS_GROTH16_VERIFIER_ID = new PublicKey("5RrWAZFxm9biQ1PxD6azhevG2popHEC3gDJnZ4YoK1Ba");
 
 // Selector the synthetic VerifierEntry registers the mock verifier under
 // (risc0 fake-receipt convention).

@@ -50,9 +50,9 @@
   resolved "https://registry.yarnpkg.com/@anchor-lang/errors/-/errors-2.0.0-rc.4.tgz#c1fee7c5896daa963d91e38f04bc17debdeb45a4"
   integrity sha512-fwWzzo0d++D9LdK9QK9ZmCZqsNOCnf0UnZGZt9a8z9O6cRAJqKF1b4vsVDFStZI+4vmA7X3j3YTcIPSthxfvNA==
 
-"@anomaorg/pa-solana-client@https://github.com/anoma/anoma-pa-solana-client/releases/download/bindings/v0.16.1/anomaorg-pa-solana-client-0.16.1.tgz":
-  version "0.16.1"
-  resolved "https://github.com/anoma/anoma-pa-solana-client/releases/download/bindings/v0.16.1/anomaorg-pa-solana-client-0.16.1.tgz#451a7253519863eea63260174c2f9257ebd19eca"
+"@anomaorg/pa-solana-client@https://github.com/anoma/anoma-pa-solana-client/releases/download/bindings/v0.17.0/anomaorg-pa-solana-client-0.17.0.tgz":
+  version "0.17.0"
+  resolved "https://github.com/anoma/anoma-pa-solana-client/releases/download/bindings/v0.17.0/anomaorg-pa-solana-client-0.17.0.tgz#93f842599ef9be91649c9bad54c2fd6e7ffa8dcd"
   dependencies:
     "@anchor-lang/core" "^2.0.0-rc.2"
     "@noble/hashes" "^1.8.0"

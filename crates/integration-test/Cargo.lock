@@ -1393,8 +1393,9 @@ dependencies = [
 
 [[package]]
 name = "anoma-pa-solana-bindings"
-version = "0.16.1"
-source = "git+https://github.com/anoma/anoma-pa-solana-client?rev=4077c6581554343cf595e23e16a5194350200480#4077c6581554343cf595e23e16a5194350200480"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4743ff1eeebcb369af6fd4217d0c4fb6980c503ee1bad6740a3633e242860071"
 dependencies = [
  "agave-feature-set",
  "anchor-lang",
@@ -1428,7 +1429,7 @@ dependencies = [
 
 [[package]]
 name = "anoma-pa-solana-integration-test"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "anchor-lang",
  "anoma-pa-solana-bindings",

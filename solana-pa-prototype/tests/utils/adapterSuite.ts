@@ -36,6 +36,8 @@ import {
   getVerifierEntryPda,
   GROTH16_SELECTOR,
   GROTH16_VERIFIER_ID,
+  PREVIOUS_GROTH16_SELECTOR,
+  PREVIOUS_GROTH16_VERIFIER_ID,
   MOCK_SELECTOR,
   VERIFIER_ROUTER_ID,
 } from "../../client/verifier";
@@ -88,9 +90,11 @@ function verifierOf(program: PublicKey, rejectionCode: number, malformedProofCod
 export function verifierForSelector(selector: Buffer): Verifier {
   const hex = selector.toString("hex");
   switch (hex) {
-    // groth_16_verifier (risc0 3.1.0): VerificationError, PairingError
+    // groth_16_verifier (risc0 3.2.0, and 3.1.0): VerificationError, PairingError
     case GROTH16_SELECTOR.toString("hex"):
       return verifierOf(GROTH16_VERIFIER_ID, 6000, 6003);
+    case PREVIOUS_GROTH16_SELECTOR.toString("hex"):
+      return verifierOf(PREVIOUS_GROTH16_VERIFIER_ID, 6000, 6003);
     // mock-verifier (programs/mock-verifier, localnet only): ClaimDigestMismatch
     // (it reads no curve points; offset 6600 keeps it disjoint)
     case MOCK_SELECTOR.toString("hex"):

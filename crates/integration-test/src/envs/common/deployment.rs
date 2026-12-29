@@ -49,17 +49,17 @@ const MOCK_VERIFIER_ENTRY: &str = include_str!(
     "../../../../../solana-pa-prototype/tests/fixtures/verifier-entries/verifier-entry-DrnEGMFV4R3mFvf39jtp42rLXtezj2rh5dbFwFnyB632.json"
 );
 
-/// Devnet's risc0 3.1.0 Groth16 verifier, and the router's entry registering
+/// Devnet's risc0 3.2.0 Groth16 verifier, and the router's entry registering
 /// it under the selector of the seals risc0's Groth16 prover makes.
 #[cfg(feature = "e2e")]
-const GROTH16_VERIFIER: &str = "5RrWAZFxm9biQ1PxD6azhevG2popHEC3gDJnZ4YoK1Ba";
+const GROTH16_VERIFIER: &str = "GeVZgoBa62rQrSoXpG3WjM66xMLPt93ZsYvDtVdK3Zvr";
 #[cfg(feature = "e2e")]
 const GROTH16_VERIFIER_SO: &[u8] = include_bytes!(
-    "../../../../../solana-pa-prototype/devnet-programs/5RrWAZFxm9biQ1PxD6azhevG2popHEC3gDJnZ4YoK1Ba.so"
+    "../../../../../solana-pa-prototype/devnet-programs/GeVZgoBa62rQrSoXpG3WjM66xMLPt93ZsYvDtVdK3Zvr.so"
 );
 #[cfg(feature = "e2e")]
 const GROTH16_VERIFIER_ENTRY: &str = include_str!(
-    "../../../../../solana-pa-prototype/devnet-programs/EJEySCEHPgGS1AEz54e2b3SqSzcDJtMuZAbvnSiPJRoS.json"
+    "../../../../../solana-pa-prototype/devnet-programs/7EN7r4pPV9FnCtmur2pT9DUGdLUiaHgCEz9ZMG9VbEc7.json"
 );
 
 /// The verifier a deployment's adapter accepts the seals of.

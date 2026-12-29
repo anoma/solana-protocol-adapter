@@ -3,8 +3,8 @@
   "format": "solana-protocol-adapter:Transaction(borsh)",
   "aggregation_strategy": "batch",
   "aggregation_proof_type": "groth16",
-  "selector": "0xe71e6620",
-  "tx_b64": "AAAAAEEAAAAxU3VK3c/1CERmivMJHsiZM4k/6lxWwRfdPZEFRFG1fAEGlI7LIfi9RselNC2WLtgqydZpaDaVvOL7IWISGnxCHAQBAADnHmYgL21e8UtzL6C8ewT1YqgUBpEyZZXa2GGHQ4DQfD65srwdRD/FVj26buo27pqd5r0b4ALr89jQrkubZsNqtEp+Oibx2zwsrOyAg3clRzA1b3pN8vGcin6bsvY2YqFyDWkgCYc9/DqiQksARix3cvfNqAUZBb2z1Nie5ZQ1xdFhhooL7S1KgQ66XzFvrHPRvOHtlsS7NY/JnSeieCL8fXScNQgoinczSIJKKq223I1LRdR8q/Fk8ZvlbjkcFzDzrtIfG2WivTih49zjFhumR/UI+Tldq/gySCLgIwIuaRdP3VAR8K6L8cqmLMtH4/UxaNMcAFERD4ob2Tft62nbUfTpacwdL4OERdt67EMd+e6Khx9A56peBk/AVmM++MYPq3sG",
+  "selector": "0x2f34b762",
+  "tx_b64": "AAAAAEEAAAAxU3VK3c/1CERmivMJHsiZM4k/6lxWwRfdPZEFRFG1fAEGlI7LIfi9RselNC2WLtgqydZpaDaVvOL7IWISGnxCHAQBAAAvNLdiFb7XOw+uWB7RQ5ci/aQhQgZhkQpLnYZu8xxROtj4KKMh/hMRUDgV/xN9SfPoajpiBZcuxZ2r6hGD+0PmrYDLwAxKh3c6iEX2Nxzh7h8vAhbSj02CdHedQd/5yp83mlqTFBaKcJoKzsSrtcTPhzs3pTb+NMC6gkdXDQH090TptT0RzFrePYVgwcrJWpMM299R5Bu4DnoiuifISDkyDaOkCwB/BqEDvo0IInhqUWdEXI2mOxJpLMu1UDBAw9HVRi0iJdFd8hcgvWC1JQY+rjaQxLK1fokHET5lJDSBC/YSi3sssaTceqSm/nbJE7Ebxfj0rpd4GbUmdlTuhB6MRKT7KcwdL4OERdt67EMd+e6Khx9A56peBk/AVmM++MYPq3sG",
   "consumed_nullifiers_b64": [],
   "created_commitments_b64": []
 }

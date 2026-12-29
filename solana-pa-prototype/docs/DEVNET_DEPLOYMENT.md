@@ -142,10 +142,14 @@ The adapter build compiles in the router and the selector (`env/devnet.env`).
 |---|---|
 | RISC0 Verifier Router | `BetEAE4npinksQBxvqUN1KkCVjYFJywWao45MSWtp5yg` |
 | Router PDA | `9ZJmYSYaYq38GfwQMsEw5gkzfr94Vbzw6Nv53yQuCv2S` |
+| Groth16 Verifier, risc0 3.2.0 | `GeVZgoBa62rQrSoXpG3WjM66xMLPt93ZsYvDtVdK3Zvr` |
+| Verifier Entry PDA (selector `0x2f34b762`, risc0 3.2.0) | `7EN7r4pPV9FnCtmur2pT9DUGdLUiaHgCEz9ZMG9VbEc7` |
 | Groth16 Verifier, risc0 3.1.0 | `5RrWAZFxm9biQ1PxD6azhevG2popHEC3gDJnZ4YoK1Ba` |
 | Verifier Entry PDA (selector `0xe71e6620`, risc0 3.1.0) | `EJEySCEHPgGS1AEz54e2b3SqSzcDJtMuZAbvnSiPJRoS` |
 | Groth16 Verifier, risc0 3.0.0 | `2Yfa83Lzbn71ie3J1KQRiNQz1qHnvVm8gkBCpXZQ7ajD` |
 | Verifier Entry PDA (selector `0x73c457ba`, risc0 3.0.0) | `4ktbrXwBXZMoND5qb3J6abS1m8KqwUtCjjDBebJ4vqey` |
+
+The risc0 3.2.0 verifier was deployed on 2026-12-29, in slot 538283642 (signature `2a1rbGnRLnd4G8FoJ6RnUeZo7aa9BtHyAkUJ9u4KPiKXLFb7ihEejJsuYQjqDbYMGZYXaUuZLt9HGwN81b1tJnBR`). anoma/risc0-solana `c9087a4` builds the same bytes, whose sha256 is `0f5116206ecce9ea8e1198f60695eb68750f59f92c63d8bd47c89061ec86010c`. On the same day, its upgrade authority went to the router PDA, and the router owner registered it under `0x2f34b762`, in slot 538400668 (signature `3FbgLUNeFz3GdydnXX9kjosohMoQY3qZ649xbsBP1fdN3VEFu8oNDZUQVGEdCjvDqErF9cJrX7i1wtopymeSzUH8`).
 
 The risc0 3.1.0 verifier was deployed on 2026-11-16 from anoma/risc0-solana `ccdeaab`, in slot 522980052 (signature `avAxSLbHGuVAzgomMJ4ymEgn8vwfcoe3hwMA2XqBn65RsSrc3re4L1KExnpqZC6GsbGUVte2RVpxJLfLAV6Cfwf`). The branch was `anthony/devnet-groth16-v3.1.0`: the verifier of anoma/risc0-solana#1 at this address. Its executable hash is `7b65f1d2284bad3f09dcc6d68067bd31568197c71f8c9314002ee7250fbafe32`, the sha256 of the `anchor build` output. The router owner then gave its upgrade authority to the router PDA, as for the 3.0.0 verifier. The router owner registered it under `0xe71e6620` (signature `4C4bqg1uuCdUNzNic6DLHfm9HMsmRHT2fgNbWAvfcykLvNmGFNgTAsuRXp6NPZxYQh91a7dbEpHP83PS7ARZqv91`).
 

@@ -432,10 +432,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "anoma-pa-solana-client"
-version = "0.16.0"
+name = "anoma-pa-solana-bindings"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a5766c267b8e398bb373584110fc6159e09d49cb15e083135c07f3ad6af14bc"
+checksum = "4743ff1eeebcb369af6fd4217d0c4fb6980c503ee1bad6740a3633e242860071"
 dependencies = [
  "anchor-lang",
  "anoma-rm-risc0",
@@ -2341,7 +2341,7 @@ name = "fixture-gen"
 version = "0.1.0"
 dependencies = [
  "anchor-lang",
- "anoma-pa-solana-client",
+ "anoma-pa-solana-bindings",
  "anoma-pa-testkit",
  "anoma-rm-risc0",
  "anyhow",
