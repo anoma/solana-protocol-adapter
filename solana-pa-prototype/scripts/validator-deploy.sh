@@ -401,8 +401,8 @@ ensure_node_modules() {
 # Packages whose locked version must match across every Cargo.lock that
 # contains them: the version for a crates.io package, the commit for a git
 # one. Skew silently produces proofs that don't verify on chain (arm-risc0) or
-# compile errors that look like unrelated bugs (anoma-pa-solana-client).
-LOCK_SYNC_PACKAGES=(anoma-rm-core anoma-pa-solana-client)
+# compile errors that look like unrelated bugs (anoma-pa-solana-bindings).
+LOCK_SYNC_PACKAGES=(anoma-rm-core anoma-pa-solana-bindings)
 
 # Every Cargo.lock that participates in the build. New independent workspaces
 # (a fresh tools/* crate, a separate guest, etc.) must be added here AND the

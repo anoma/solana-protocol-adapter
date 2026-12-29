@@ -18,7 +18,7 @@ Both paths verify the same things and emit the same events. Both reject settleme
 
 ## Estimating a settlement before it is proven
 
-The adapter has no simulation entry point, and pa-evm `next` has none. pa-evm's integrators estimate `execute` with a state override that replaces the code of the verifier. On Solana, do the same off chain. Run the settlement's own transactions in a local SVM, loaded with the accounts of the cluster as of one read. Replace the verifier program with a program that accepts every proof. anoma-pa-solana-client's `Submission::estimate` does this.
+The adapter has no simulation entry point, and pa-evm `next` has none. pa-evm's integrators estimate `execute` with a state override that replaces the code of the verifier. On Solana, do the same off chain. Run the settlement's own transactions in a local SVM, loaded with the accounts of the cluster as of one read. Replace the verifier program with a program that accepts every proof. anoma-pa-solana-bindings' `Submission::estimate` does this.
 
 ## The transaction wire format
 
@@ -33,7 +33,7 @@ The fields are the fields of pa-evm:
 - the aggregation proof (the seal of the verifier router);
 - the kind tree root.
 
-anoma-pa-solana-client's `conversion` makes a transaction from a proven ARM transaction, as the `conversion` of pa-evm's bindings makes one for pa-evm.
+anoma-pa-solana-bindings' `conversion` makes a transaction from a proven ARM transaction, as the `conversion` of pa-evm's bindings makes one for pa-evm.
 
 The PA restates the transaction as the aggregation instance that its aggregation proof proves. It injects the verifying key of the compliance circuit, as pa-evm injects it into the journal. Then it verifies the proof against the journal of that instance. The PA refuses a field that the instance cannot carry with `InvalidTransactionData`. These fields are a nonzero commitment tree root of a created resource, and a blob whose length is not a multiple of 4 bytes. The instance holds blobs as 32-bit words.
 
