@@ -39,9 +39,6 @@ pub fn derive_nullifier_pda(
 /// * `PAError::PreExistingNullifier` - Marker already exists: the nullifier
 ///   was spent by an earlier settlement, or earlier in this one (a transaction
 ///   repeating it), as pa-evm's `PreExistingNullifier` covers both
-/// * `PAError::MarkerUnexpectedOwner` - Placeholder at the PDA is owned by
-///   something other than the system program
-/// * `PAError::MarkerUnexpectedData` - Placeholder at the PDA holds data
 pub fn check_and_create_nullifier_marker<'info>(
     program_id: &Pubkey,
     pa_state_key: &Pubkey,

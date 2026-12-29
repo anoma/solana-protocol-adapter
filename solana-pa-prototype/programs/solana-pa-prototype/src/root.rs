@@ -35,9 +35,6 @@ pub fn derive_root_pda(
 /// # Errors
 /// * `PAError::RootPdaMismatch` - Provided marker doesn't match expected PDA
 /// * `PAError::PreExistingRoot` - Marker already recorded (repeated root)
-/// * `PAError::MarkerUnexpectedOwner` - Placeholder at the PDA is owned by
-///   something other than the system program
-/// * `PAError::MarkerUnexpectedData` - Placeholder at the PDA holds data
 pub fn create_root_marker<'info>(
     program_id: &Pubkey,
     pa_state_key: &Pubkey,

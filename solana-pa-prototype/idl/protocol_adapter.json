@@ -1775,11 +1775,6 @@
       "msg": "Invalid proof"
     },
     {
-      "code": 6016,
-      "name": "VerifierRouterFailed",
-      "msg": "Verifier router call failed (verifier may be estopped)"
-    },
-    {
       "code": 6017,
       "name": "RiscZeroVerifierSelectorMismatch",
       "msg": "Proof selector does not match expected selector"
@@ -1873,21 +1868,6 @@
       "code": 6035,
       "name": "TreeMaxDepthReached",
       "msg": "Commitment tree is full (2^32 leaves)"
-    },
-    {
-      "code": 6036,
-      "name": "InvalidMarker",
-      "msg": "Account is not owned by this program"
-    },
-    {
-      "code": 6037,
-      "name": "MarkerUnexpectedOwner",
-      "msg": "Marker address is held by an unexpected owner"
-    },
-    {
-      "code": 6038,
-      "name": "MarkerUnexpectedData",
-      "msg": "Marker address already contains data"
     },
     {
       "code": 6039,
