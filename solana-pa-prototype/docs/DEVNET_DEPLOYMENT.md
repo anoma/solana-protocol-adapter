@@ -2,7 +2,7 @@
 
 This file records what was deployed on devnet, by whom, and when. The live state is always what `./scripts/dev.sh status --cluster devnet` reports. Update this file after every deploy, upgrade, pause, unpause or teardown.
 
-**Record last verified:** 2026-12-14
+**Record last verified:** 2026-12-29
 
 ## V2 deployment of 2026-10-30
 
@@ -17,6 +17,18 @@ The operator wallet `5S8LtbDPtQE7GtWWMBFY78gmiYp2LqS5BsoFDxKjoHr9` deployed it o
 
 The SPL token forwarder that this adapter serves, `34kd782wMwzkdwGFS5jfGGdTAz8zbaxVczQHs3E8oKF4`, is recorded in anoma/anomapay-spl-token-forwarder's `docs/DEVNET_DEPLOYMENT.md`.
 
+- **rc.18 release 2026-12-29:**
+  1. Paused from a checkout of `contracts/v2.0.0-rc.17` (`dev.sh pause`, slot 538511063, `4q9hpHks1BhQioVtHpfPqTRsEp38FWGAW1F9ivKNDvv89g24f47ScVUg97veKkWUm5CWPonKCmfwz82bfRsN7QwF`).
+  2. Lowered the bounds of the upload expiry from 100 and 216,000 slots to 10 and 11 (`PA_MAX_UPLOAD_SLOTS=11 dev.sh close-uploads`, slot 538511164, `3rgH6r5fFyN7KnQh2kTwyLwDSLSARvQM93isyaL1ccKaGfassGhEU9caJEsz1ecLE6rCfZu4TZuHiWBshkzY6fod`). No upload was open.
+  3. Upgraded in place through its own `upgrade`, signed by the owner, to `contracts/v2.0.0-rc.18` `17aa590` (`dev.sh upgrade pa`, slot 538511326, `2YsoD3X2a2R9bo3eWoucPMjhXLp55wuG98VN2P5cKrEeaXSYWau52yTBpypSE5oA3eE753Qu6EC1gXgtGQqavTpU`). This is protocol-adapter 2.0.0-rc.18 on arm-risc0 2.1.0. It verifies risc0 3.2.0 proofs through the router under selector `0x2f34b762`. The binary is the deterministic `solana-verify` build, executable hash `fb31aeb09d454c6265eb0b436e9f3710e4e20a4ba9a6721ea153c831eaf134d1`. `verify-build --cluster devnet` matched it against the deployed program. The program data shrank to 530,528 bytes of code.
+  4. `migrate_state` to PAState schema 6 (`dev.sh migrate-state`, slot 538511421, `3UUjNMgBPS3h2yMFnPgKkPz3UckfLWJBdXhKazXXszgPTaG4sPmyBuBUAeC6GWZ86e6N33DcvUxrWMNE4saCxASj`). It removed the two bounds of the upload expiry. All other fields kept their values.
+  5. The SPL token forwarder was then upgraded (see the record of its repository).
+  6. Unpaused (`dev.sh unpause`, slot 538511661, `2LsGnYsFtCi4oLCsdQrzgsHesardDCsRwGWLe5S9AxideY5vB4WKtBxfRUYz66kxmys44nB7Tp2Muv9xBRVQdggY`).
+
+  Afterwards, the forwarder's e2e cases, proven by the workers queue, passed on a fork of devnet's state. Then three settlements ran on devnet itself, proven by the workers queue (`E2E_RUNTIME=cluster E2E_PROVER=queue`, `e2e_test_wraps_transfers_then_unwraps`, paid by the operator wallet). Each one was verified under selector `0x2f34b762`:
+  - the wrap in slot 538513007 (`3UEqDz42McZmoWjqvzx3wskkqTW4LDgG1iTu8aPiRtaZmZRvSRrSBSkXSGti3RkRAMQ3o3WWhyPiJ43rfcu9zWi1`);
+  - the transfer between shielded owners in slot 538513092 (`fKH3MB3gynj8Xiqs52ykrnYHMtwoEuzVwN4QZVkgF6bSZhL1FDDTSN5XKPEnzrPBjDq1XcmguMkKMdg89nk9D8y`);
+  - the unwrap in slot 538513177 (`3DomPmautuf3copNhjr9NTwkuWDtozSnpjefXwdJARGMK3JDEixN4N8ALj2UYYEPBqrDxxvrgZoHvs8X1xJ5gn5P`).
 - **rc.17 release 2026-12-14:**
   1. Paused from a checkout of `contracts/v2.0.0-rc.16` (`dev.sh pause`, slot 532878813, `4PKZFhNYsVCueioeiTmqRb1FzpjaQPR3ewAybWBJqr39EqxzPAsSp8nSPKYaGayKWAKvrZn77c1MgJziJim2ACHg`). No upload account was open, so none had to be closed under the old upload layout.
   2. Upgraded in place through its own `upgrade`, signed by the owner, to `contracts/v2.0.0-rc.17` `b03be2b`. This is protocol-adapter 2.0.0-rc.17: `migrate_state` and the refund address of the upload are removed, and errors are renamed and split. The binary is the deterministic `solana-verify` build, executable hash `099a9c9e198eb012c99e622b2dafab1893b9dc5f10bc16447942484c1477a53b`. `verify-build --cluster devnet` matched it against the deployed program (`dev.sh upgrade pa`, slot 532879409, `5iUgvoZUJLgLSKcoQepS9TKzoLKfmDu2t8hJAcL3ocrDbYLA6XQYDvgZvmB3Stj2Km7ZeHJgBKBcWYcFugQtMkGY`).
