@@ -27,6 +27,9 @@ dev-teardown = []
 [dependencies]
 anchor-lang = { workspace = true, features = ["event-cpi"] }
 solana-sha256-hasher = "3.1"
+# The transaction-level instruction a forwarder call descends from; the version
+# anchor-lang uses.
+solana-instructions-sysvar = "3.0"
 # pa-evm's `ECDSA.recover` of the delta proof, as the syscall.
 solana-secp256k1-recover = "3.3"
 # pa-evm's `isOnCurve` of each delta, in secp256k1's base field.
@@ -53,6 +56,9 @@ arm-core = { package = "anoma-rm-core", version = "2.1.0", features = ["borsh"] 
 arm-solana = { package = "anoma-rm-solana", version = "2.1.0" }
 
 [dev-dependencies]
+# The stack height the caller check reads, off chain; the version anchor-lang uses
+solana-sysvar = "3.1"
+
 # Forwarder example program (used in tests for constants/encoding)
 block-time-forwarder = { path = "../block-time-forwarder", default-features = false, features = ["no-entrypoint"] }
 
