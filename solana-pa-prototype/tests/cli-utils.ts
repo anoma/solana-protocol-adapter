@@ -2,9 +2,10 @@
 // an operator passes to a governance command reaches the program through
 // these, so a value they misread would be sent to a live cluster.
 import { spawnSync } from "child_process";
+import { BN } from "@anchor-lang/core";
 import { Keypair } from "@solana/web3.js";
 import { assert } from "chai";
-import { parsePubkey, requireEnv, requireHexBytes, requirePubkey } from "../scripts/cli-utils";
+import { isPastSlot, parsePubkey, requireEnv, requireHexBytes, requirePubkey } from "../scripts/cli-utils";
 
 const VAR = "CLI_UTILS_TEST_VALUE";
 
@@ -29,6 +30,15 @@ describe("operator script arguments (scripts/cli-utils.ts)", () => {
       withEnv("x", () => requireEnv(VAR, "the thing")),
       "x",
     );
+  });
+
+  // Above 2^26, bn.js's comparisons with a plain number are wrong; devnet's and mainnet's slots are.
+  it("isPastSlot compares slots of a live cluster's size", () => {
+    const slot = 538_400_000;
+    assert.isTrue(isPastSlot(slot, new BN(slot - 1)), "the slot after");
+    assert.isFalse(isPastSlot(slot, new BN(slot)), "the same slot");
+    assert.isFalse(isPastSlot(slot, new BN(slot + 1)), "the slot before");
+    assert.isTrue(isPastSlot(slot, new BN(1)), "a small slot");
   });
 
   it("requireHexBytes reads exactly the requested width, with or without 0x", () => {

@@ -10,7 +10,11 @@ use arm_core::Digest;
 /// The layout number of `PAStateAccount` this binary reads and writes.
 /// Bumped on every change to the account layout; unrelated to release names.
 #[constant]
-pub const SCHEMA_VERSION: u8 = 5;
+pub const SCHEMA_VERSION: u8 = 6;
+
+/// The schema version `migrate_state` migrates from.
+#[constant]
+pub const PREVIOUS_SCHEMA_VERSION: u8 = 5;
 
 /// The root of the empty kind tree, under which every resource kind is
 /// derived via hash-to-curve: the kind tree every deployment starts on, as
@@ -28,12 +32,13 @@ pub struct PAStateAccount {
     /// sits at byte 8 of the account data (after Anchor's discriminator) in
     /// every layout: a later binary that changes the layout reads this byte
     /// through an unchecked account to decide whether it may migrate. Every
-    /// instruction that reads this account — all but `initialize`, which
-    /// creates it, and the development-only `dev_set_schema_version` —
-    /// refuses an account whose version is not `SCHEMA_VERSION`. A layout
-    /// change bumps the constant and may add, remove or reorder the other
-    /// fields: the release that makes it ships a migration instruction that
-    /// parses the previous layout explicitly.
+    /// instruction that reads this account refuses one whose version is not
+    /// `SCHEMA_VERSION`, except `migrate_state`, which requires the previous
+    /// version, `upgrade`, which reads the owner in any version
+    /// (`stored_owner`), and the development-only `dev_set_schema_version`.
+    /// A layout change bumps the constant and may add, remove or reorder the
+    /// fields after `owner`, which `migrate_state` parses explicitly; the
+    /// fields up to `owner` keep their place in every layout.
     pub schema_version: u8,
     pub bump: u8,
     /// The adapter's owner, as OpenZeppelin's `OwnableUpgradeable` stores
@@ -62,8 +67,6 @@ pub struct PAStateAccount {
     /// Filled subtree hashes at each level. Grows via realloc when tree expands.
     #[max_len(MAX_TREE_DEPTH)]
     pub frontier: Vec<[u8; 32]>,
-    pub min_expiry_slots: u64,
-    pub max_expiry_slots: u64,
     /// The denylist for consumed resources, as pa-evm's: no settlement
     /// consumes a resource whose logic ref the owner added to it
     /// (`deny_logic_refs`). Only ever grows, by one 32-byte entry per denial.
@@ -77,6 +80,15 @@ pub struct PAStateAccount {
 }
 
 impl PAStateAccount {
+    /// The owner that the state account's `data` holds, in any schema
+    /// version: `owner` keeps its place in every layout.
+    pub fn stored_owner(data: &[u8]) -> Option<Pubkey> {
+        let (_version_and_bump, rest) = data
+            .strip_prefix(Self::DISCRIMINATOR)?
+            .split_first_chunk::<2>()?;
+        rest.first_chunk::<32>().copied().map(Pubkey::from)
+    }
+
     /// The account at full depth, every frontier level filled, with empty
     /// denylists.
     pub const MAX_SPACE: usize = Self::DISCRIMINATOR.len() + Self::INIT_SPACE;
@@ -163,10 +175,58 @@ impl PAStateAccount {
             next_index: 0,
             current_depth: INITIAL_TREE_DEPTH as u8,
             frontier: Vec::new(),
-            min_expiry_slots: MIN_EXPIRY_SLOTS,
-            max_expiry_slots: MAX_EXPIRY_SLOTS,
             denied_consumed_logic_refs: Vec::new(),
             denied_created_logic_refs: Vec::new(),
+        }
+    }
+}
+
+/// The state account in schema version 5 (`PREVIOUS_SCHEMA_VERSION`), which
+/// `migrate_state` reads: this layout with the bounds of an upload's expiry
+/// after the frontier. Deserialized from the account's bytes after the
+/// discriminator.
+#[derive(AnchorDeserialize)]
+pub struct PreviousPAState {
+    pub schema_version: u8,
+    pub bump: u8,
+    pub owner: Pubkey,
+    pub kind_tree_root: [u8; 32],
+    pub paused: bool,
+    pub root: [u8; 32],
+    pub next_index: u64,
+    pub current_depth: u8,
+    pub frontier: Vec<[u8; 32]>,
+    pub min_expiry_slots: u64,
+    pub max_expiry_slots: u64,
+    pub denied_consumed_logic_refs: Vec<[u8; 32]>,
+    pub denied_created_logic_refs: Vec<[u8; 32]>,
+}
+
+impl PreviousPAState {
+    /// The state an account's data holds, or None when it is not a state
+    /// account in the previous schema version.
+    pub fn read(data: &[u8]) -> Option<Self> {
+        let mut body = data.strip_prefix(PAStateAccount::DISCRIMINATOR)?;
+        if *body.first()? != PREVIOUS_SCHEMA_VERSION {
+            return None;
+        }
+        Self::deserialize(&mut body).ok()
+    }
+
+    /// This layout with every field the previous one shares with it.
+    pub fn migrate(self) -> PAStateAccount {
+        PAStateAccount {
+            schema_version: SCHEMA_VERSION,
+            bump: self.bump,
+            owner: self.owner,
+            kind_tree_root: self.kind_tree_root,
+            paused: self.paused,
+            root: self.root,
+            next_index: self.next_index,
+            current_depth: self.current_depth,
+            frontier: self.frontier,
+            denied_consumed_logic_refs: self.denied_consumed_logic_refs,
+            denied_created_logic_refs: self.denied_created_logic_refs,
         }
     }
 }
@@ -195,7 +255,6 @@ pub struct TxDataAccount {
     /// The uploader, who paid the rent and receives it on close.
     pub authority: Pubkey,
     pub written_len: u32,
-    pub expires_slot: u64,
     /// Sized per upload by `space`; `INIT_SPACE` counts it empty.
     #[max_len(0)]
     pub payload: Vec<u8>,
@@ -226,22 +285,6 @@ impl TxDataAccount {
 #[constant]
 pub const TX_DATA_SEED: &[u8] = b"tx_data";
 
-/// Hard floor for `min_expiry_slots` configuration (~4 seconds at 400ms/slot).
-#[constant]
-pub const MIN_ALLOWED_EXPIRY: u64 = 10;
-/// Default minimum expiry (~40 seconds at 400ms/slot).
-#[constant]
-pub const MIN_EXPIRY_SLOTS: u64 = 100;
-/// Default maximum expiry (~24 hours at 400ms/slot).
-#[constant]
-pub const MAX_EXPIRY_SLOTS: u64 = 216_000;
-/// Hard ceiling for `max_expiry_slots` configuration (~7 days at 400ms/slot).
-#[constant]
-pub const MAX_ALLOWED_EXPIRY: u64 = 7 * 24 * 60 * 60 * 1000 / 400;
-
 /// Anoma protocol deletion criterion value meaning "never delete."
 /// Payloads with this criterion are emitted as on-chain events for permanent indexing.
 pub const DELETION_CRITERION_NEVER: u32 = 1;
-
-const _: () = assert!(MIN_EXPIRY_SLOTS > 0);
-const _: () = assert!(MIN_EXPIRY_SLOTS < MAX_EXPIRY_SLOTS);

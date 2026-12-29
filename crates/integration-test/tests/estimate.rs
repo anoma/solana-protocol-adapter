@@ -84,7 +84,7 @@ async fn an_uploaded_settlement_estimates_as_it_executes() -> anyhow::Result<()>
         .protocol_adapter
         .prepare(tx.clone())
         .await?
-        .plan_settlement(0, u64::MAX)?;
+        .plan_settlement(0)?;
     anyhow::ensure!(
         plan.upload.is_some(),
         "the settlement fits one transaction: the test needs a larger settlement"

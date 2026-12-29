@@ -198,12 +198,11 @@ pub fn create_test_pa_state() -> PAStateAccount {
 }
 
 /// An upload buffer of `capacity` payload bytes, none written yet.
-pub fn make_txdata(capacity: usize, expires_slot: u64) -> TxDataAccount {
+pub fn make_txdata(capacity: usize) -> TxDataAccount {
     TxDataAccount {
         bump: 0,
         authority: Pubkey::default(),
         written_len: 0,
-        expires_slot,
         payload: vec![0u8; capacity],
     }
 }

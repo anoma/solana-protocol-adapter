@@ -38,6 +38,12 @@ Commands:
                          denylist for consumed or for created resources;
                          created alone deprecates, both deny. Cannot be
                          undone (owner wallet).
+  close-uploads          Before the upgrade: lower the deployed build's longest
+                         upload expiry to PA_MAX_UPLOAD_SLOTS, close the
+                         expired uploads, list the open ones (owner wallet).
+  migrate-state          Bring PAState from the previous schema version to
+                         this build's, once, right after the upgrade (owner
+                         wallet).
   pause                  Pause settlement (owner-only; pa-evm's pause())
   unpause                Resume settlement (owner-only; pa-evm's unpause())
   status                 Show deployment status + wallet balance
@@ -188,6 +194,8 @@ declare -A COMMAND_FLAGS=(
   [init]="$CLUSTER_FLAGS"
   [set-kind-tree-root]="$CLUSTER_FLAGS"
   [deny-logic-refs]="$CLUSTER_FLAGS"
+  [close-uploads]="$CLUSTER_FLAGS"
+  [migrate-state]="$CLUSTER_FLAGS"
   [pause]="$CLUSTER_FLAGS"
   [unpause]="$CLUSTER_FLAGS"
   [status]="$CLUSTER_FLAGS"
@@ -759,6 +767,16 @@ cmd_deny_logic_refs() {
   run_ts scripts/deny-logic-refs.ts
 }
 
+cmd_close_uploads() {
+  prepare_pa_script
+  run_ts scripts/close-uploads.ts
+}
+
+cmd_migrate_state() {
+  prepare_pa_script
+  run_ts scripts/migrate-state.ts
+}
+
 cmd_pause() {
   prepare_pa_script
   run_ts scripts/pause-pa.ts pause
@@ -1273,7 +1291,7 @@ case "$COMMAND" in
     resolve_cluster
     cmd_anchor_test
     ;;
-  deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|pause|unpause|status|balance|idl-publish)
+  deploy|upgrade|init|set-kind-tree-root|deny-logic-refs|close-uploads|migrate-state|pause|unpause|status|balance|idl-publish)
     require_cmd solana
     require_cmd solana-keygen
     resolve_cluster
