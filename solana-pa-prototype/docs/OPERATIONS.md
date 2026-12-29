@@ -94,10 +94,11 @@ After a first deployment, update `docs/DEVNET_DEPLOYMENT.md`, or the equivalent 
 
 To ship new code to an existing deployment, run `./scripts/dev.sh upgrade --cluster <c>` with the owner's wallet. The command does these steps:
 
-1. It writes the new binary to a loader buffer that the owner holds.
-2. It calls the program's `upgrade` with the buffer. `upgrade` gives the buffer to the program's PDA and upgrades the program through the loader.
-3. `upgrade` announces `Upgraded` with the executable hash of the new code. The hash is the sha256 of the code without trailing zero bytes, the value that `solana-verify get-program-hash` reports.
-4. The command checks that the program then runs that code.
+1. It checks that the verifier router routes the new build's selector to a verifier, and that the router has not paused this verifier. If not, the command stops before it writes anything. pa-evm's upgrade scripts do the same check with `requireActiveRiscZeroVerifier`.
+2. It writes the new binary to a loader buffer that the owner holds.
+3. It calls the program's `upgrade` with the buffer. `upgrade` gives the buffer to the program's PDA and upgrades the program through the loader.
+4. `upgrade` announces `Upgraded` with the executable hash of the new code. The hash is the sha256 of the code without trailing zero bytes, the value that `solana-verify get-program-hash` reports.
+5. The command checks that the program then runs that code.
 
 While the wallet still holds the upgrade authority (before `initialize`), the command upgrades through the loader directly. An upgrade replaces the binary in place. It does not change PAState, the markers or the initialization parameters. The new code runs from the next slot.
 

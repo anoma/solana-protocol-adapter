@@ -5,13 +5,19 @@
  * buffer and sets the cluster and wallet; the wallet must be the owner.
  *
  *   npx ts-node -P tsconfig.json scripts/upgrade-program.ts path protocol_adapter
+ *   npx ts-node -P tsconfig.json scripts/upgrade-program.ts check-verifier protocol_adapter
  *   npx ts-node -P tsconfig.json scripts/upgrade-program.ts upgrade protocol_adapter <buffer>
  *
  * `path` prints which upgrade path the program's upgrade authority leaves:
  * `program` when the authority is the program's own PDA (upgrade through
  * the program), `loader` when it is the wallet (the loader's own upgrade,
  * before `initialize` hands the authority over). Any
- * other authority, or none, is an error. `upgrade` verifies that the
+ * other authority, or none, is an error. `check-verifier` requires the
+ * router and selector the new build compiles in (RISC_ZERO_VERIFIER_ROUTER,
+ * RISC_ZERO_VERIFIER_SELECTOR) to name a verifier that is not paused, as
+ * pa-evm's upgrade scripts call the new implementation's
+ * `requireActiveRiscZeroVerifier`: the new code runs only from the slot after
+ * the upgrade, so the upgrade itself cannot ask it. `upgrade` verifies that the
  * program then runs the buffer's code and announced its hash.
  */
 import * as anchor from "@anchor-lang/core";
@@ -22,7 +28,8 @@ import { upgradeAdapter } from "../client/instructions";
 import { deriveUpgradeAuthorityPda } from "../client/pda";
 import { bufferExecutableHash, deployedExecutableHash, upgradeAuthority } from "../client/upgrade";
 import { cpiEventsOfSignature } from "../client/events";
-import { fail, parsePubkey, runScript } from "./cli-utils";
+import { checkActiveVerifier } from "../client/verifier";
+import { fail, parsePubkey, requireHexBytes, requirePubkey, runScript } from "./cli-utils";
 
 async function main() {
   const [command, name, bufferArg] = process.argv.slice(2);
@@ -42,7 +49,15 @@ async function main() {
       );
     return;
   }
-  if (command !== "upgrade") fail(`usage: upgrade-program.ts <path|upgrade> <program> [buffer], got ${command}`);
+  if (command === "check-verifier") {
+    const router = requirePubkey("RISC_ZERO_VERIFIER_ROUTER", "the verifier router the new build compiles in");
+    const selector = requireHexBytes("RISC_ZERO_VERIFIER_SELECTOR", 4, "the selector the new build compiles in");
+    await checkActiveVerifier(provider.connection, router, Buffer.from(selector));
+    console.log("The new build's RISC Zero verifier is active.");
+    return;
+  }
+  if (command !== "upgrade")
+    fail(`usage: upgrade-program.ts <path|check-verifier|upgrade> <program> [buffer], got ${command}`);
 
   const buffer = parsePubkey("buffer", bufferArg);
   const bufferAccount = await provider.connection.getAccountInfo(buffer, "confirmed");
