@@ -498,9 +498,9 @@ pub mod protocol_adapter {
     /// new version with `Initialized`: the counterpart of the call pa-evm's
     /// owner passes to `upgradeToAndCall`, run once by the owner, after the
     /// in-place upgrade and before any other instruction that reads the
-    /// account, which all refuse the previous version. It parses the previous
-    /// layout rather than reinterpreting its bytes; the account shrinks, and
-    /// keeps the rent it holds.
+    /// account: all but `upgrade` refuse the previous version. It parses the
+    /// previous layout rather than reinterpreting its bytes; the account
+    /// shrinks, and keeps the rent it holds.
     pub fn migrate_state(ctx: Context<MigrateState>) -> Result<()> {
         let info = ctx.accounts.pa_state.to_account_info();
         require_keys_eq!(*info.owner, crate::ID, PAError::UnsupportedStateSchema);
@@ -561,7 +561,7 @@ pub mod protocol_adapter {
     }
 
     /// Overwrite the state account's schema version. Development tooling only:
-    /// lets the integration suite observe every instruction refuse a foreign
+    /// lets the integration suite observe which instructions refuse a foreign
     /// version. Carries no version constraint, since like a migration it must
     /// accept one; the typed load works only because the byte flip keeps the layout.
     #[cfg(feature = "dev-teardown")]

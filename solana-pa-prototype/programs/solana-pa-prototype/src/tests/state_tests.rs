@@ -24,16 +24,14 @@ fn schema_version_is_byte_eight_of_the_account_data() {
 #[test]
 fn the_stored_owner_is_read_in_any_schema_version() {
     let state = create_test_pa_state();
-    let mut bytes = serialized(&state);
-    for version in [PREVIOUS_SCHEMA_VERSION, SCHEMA_VERSION, SCHEMA_VERSION + 1] {
-        bytes[8] = version;
-        assert_eq!(PAStateAccount::stored_owner(&bytes), Some(state.owner));
-        assert_eq!(
-            PAStateAccount::stored_owner(&bytes[..42]),
-            Some(state.owner)
-        );
-        assert_eq!(PAStateAccount::stored_owner(&bytes[..41]), None);
-    }
+    let mut bytes = previous_encoding(&state);
+    assert_eq!(PAStateAccount::stored_owner(&bytes), Some(state.owner));
+    bytes = serialized(&state);
+    assert_eq!(
+        PAStateAccount::stored_owner(&bytes[..42]),
+        Some(state.owner)
+    );
+    assert_eq!(PAStateAccount::stored_owner(&bytes[..41]), None);
     bytes[0] ^= 1;
     assert_eq!(PAStateAccount::stored_owner(&bytes), None);
 }

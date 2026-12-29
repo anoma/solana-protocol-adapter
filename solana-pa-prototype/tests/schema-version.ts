@@ -1,6 +1,7 @@
 /**
- * dev_set_schema_version and the schema-version guard every instruction
- * that loads pa_state applies.
+ * dev_set_schema_version and the schema-version guard that every
+ * instruction that loads pa_state applies, except `upgrade`, which reads only
+ * the owner.
  */
 import * as anchor from "@anchor-lang/core";
 import { AccountMeta, PublicKey, Keypair } from "@solana/web3.js";

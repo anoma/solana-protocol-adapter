@@ -3,9 +3,9 @@
  * implementation: its validator starts on the build deployed on devnet
  * (tests/fixtures/previous/protocol_adapter.so, state schema 5). That build
  * settles, denies logic refs and pauses. The owner upgrades it through its own
- * `upgrade` to this build and runs `migrate_state`, which brings the state to
- * schema 6, without the expiry bounds. This build then runs on it, settling
- * and denying, and upgrades as before.
+ * `upgrade` to this build, which upgrades again before the migration. Then
+ * `migrate_state` brings the state to schema 6, without the expiry bounds, and
+ * this build runs on it, settling and denying.
  */
 import { BN, Idl, Program } from "@anchor-lang/core";
 import { SystemProgram } from "@solana/web3.js";
@@ -124,6 +124,12 @@ describe("protocol-adapter (upgraded in place from the deployed build)", () => {
       upgradeAdapter(previous as any, wallet, buffer, spill),
     ));
 
+  // The way out of a migration that fails: a corrected build.
+  it("upgrades again while the state is still in the previous layout", () =>
+    upgradeThroughProgram(program, ADAPTER_SO, "upgraded", (buffer, spill) =>
+      upgradeAdapter(program, wallet, buffer, spill),
+    ));
+
   it("only the owner migrates the state", async () => {
     const intruder = await funder.fresh(1);
     await assertFails(migrateState(program, intruder.publicKey).signers([intruder]).rpc(), {
@@ -152,12 +158,6 @@ describe("protocol-adapter (upgraded in place from the deployed build)", () => {
       state.deniedCreatedLogicRefs.map((r: number[]) => Array.from(r)),
       [deniedCreated, deprecated],
       "the denylist for created resources keeps the previous build's entry",
-    );
-  });
-
-  it("upgrades through the program from then on", async () => {
-    await upgradeThroughProgram(program, ADAPTER_SO, "upgraded", (buffer, spill) =>
-      upgradeAdapter(program, wallet, buffer, spill),
     );
     await setKindTreeRoot(program, wallet, Array.from(stateBefore.kindTreeRoot)).rpc();
   });
