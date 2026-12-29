@@ -1,11 +1,12 @@
 /**
- * dev_set_schema_version and the schema-version guard every instruction
- * that loads pa_state applies.
+ * dev_set_schema_version and the schema-version guard that every
+ * instruction that loads pa_state applies, except `upgrade`, which reads only
+ * the owner.
  */
 import * as anchor from "@anchor-lang/core";
 import { AccountMeta, PublicKey, Keypair } from "@solana/web3.js";
 import { assert } from "chai";
-import { denyLogicRefs, setKindTreeRoot, upgradeAdapter } from "../client/instructions";
+import { denyLogicRefs, migrateState, setKindTreeRoot, upgradeAdapter } from "../client/instructions";
 import {
   localCloseMarkersBatch,
   localRenounceAdapterOwnership,
@@ -20,7 +21,6 @@ import {
   DUMMY_ROOT_MARKER,
   deriveNullifierAccounts,
   buildSettleRemainingAccounts,
-  setExpiryBounds,
   EMPTY_TRANSACTION,
   settleBuilder,
   settleFromTxDataBuilder,
@@ -29,7 +29,7 @@ import {
 } from "./utils/adapterSuite";
 
 describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
-  const { funder, uploadTxData, initTxData, keepTxData, closeTxData, uploadAndSettle } = useAdapterSuite();
+  const { funder, uploadTxData, keepTxData, closeTxData } = useAdapterSuite();
 
   const setSchemaVersion = (version: number) =>
     program.methods
@@ -70,24 +70,16 @@ describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
   describe("schema version guard", () => {
     let current: number;
 
-    // settle_from_txdata and txdata_extend need a TxData account that already
-    // exists; txdata_init is itself guarded, so these uploads are created
-    // here, before the version flip below.
-    let extendAuthority: Keypair;
-    let extendUploadId: anchor.BN;
-    let extendTxData: PublicKey;
+    // The upload execute_from_txdata settles from; it stays open across the
+    // cases, and after() closes it.
     let settleAuthority: Keypair;
     let settleUploadId: anchor.BN;
     let settleTxData: PublicKey;
-    // The two uploads stay open across the cases; after() closes them.
-    let keptUploads: ReturnType<typeof keepTxData>[];
+    let keptUpload: ReturnType<typeof keepTxData>;
     let settleRemainingAccounts: AccountMeta[];
 
     before(async () => {
       current = (await program.account.paStateAccount.fetch(paState)).schemaVersion;
-
-      extendAuthority = await funder.fresh(2);
-      ({ uploadId: extendUploadId, txData: extendTxData } = await initTxData(extendAuthority, 100));
 
       settleAuthority = await funder.fresh(2);
       const settleFixture = await loadFixture("wrong_root.json");
@@ -97,18 +89,16 @@ describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
         deriveNullifierAccounts(settleFixture.consumed_nullifiers_b64),
       );
 
-      keptUploads = [keepTxData(extendTxData), keepTxData(settleTxData)];
+      keptUpload = keepTxData(settleTxData);
 
       await setSchemaVersion(current + 1);
     });
 
-    // txdata_close does not load pa_state, so the uploads close under the
+    // txdata_close does not load pa_state, so the upload closes under the
     // foreign version. dev_set_schema_version accepts a foreign version, so
     // the adapter returns to the version it had for every later file.
     after(async () => {
-      for (const upload of keptUploads) {
-        await closeTxData(upload);
-      }
+      await closeTxData(keptUpload);
       await setSchemaVersion(current);
     });
 
@@ -118,10 +108,6 @@ describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
     // ownership cases come just before it, since one that went through would
     // take the ownership from every case after it.
     const cases: { name: string; run: () => Promise<unknown> }[] = [
-      {
-        name: "update_expiry_config",
-        run: () => setExpiryBounds(1, 2),
-      },
       {
         name: "set_kind_tree_root",
         run: () => setKindTreeRoot(program, provider.wallet.publicKey, randomRef()).rpc(),
@@ -155,38 +141,8 @@ describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
             .rpc(),
       },
       {
-        name: "txdata_init",
-        run: async () => {
-          const fx = await loadFixture("wrong_root.json");
-          const payload = Buffer.from(fx.tx_b64, "base64");
-          const remaining = buildSettleRemainingAccounts(deriveNullifierAccounts(fx.consumed_nullifiers_b64));
-          return uploadAndSettle(payload, remaining, { newRootMarker: DUMMY_ROOT_MARKER });
-        },
-      },
-      {
-        name: "txdata_extend",
-        run: async () => {
-          const laterExpiry = new anchor.BN((await provider.connection.getSlot("confirmed")) + 20_000);
-          return program.methods
-            .txdataExtend(extendUploadId, laterExpiry)
-            .accountsStrict({ paState, txData: extendTxData, authority: extendAuthority.publicKey })
-            .signers([extendAuthority])
-            .rpc();
-        },
-      },
-      {
         name: "close_markers_batch",
         run: () => localCloseMarkersBatch(program, provider.wallet.publicKey, []).rpc(),
-      },
-      {
-        name: "upgrade",
-        run: () =>
-          upgradeAdapter(
-            program,
-            provider.wallet.publicKey,
-            Keypair.generate().publicKey,
-            provider.wallet.publicKey,
-          ).rpc(),
       },
       {
         name: "transfer_ownership",
@@ -208,5 +164,28 @@ describe("protocol-adapter (dev_set_schema_version tooling) @localnet", () => {
         await assertFails(c.run(), { program, error: "UnsupportedStateSchema" });
       });
     }
+
+    // The one owner instruction that reads any version, so that the owner can
+    // replace a build that cannot read the state: past the owner check, it
+    // refuses only the account given as the buffer, which is none.
+    it("upgrade reads a foreign schema version, for the owner alone", async () => {
+      const wallet = provider.wallet.publicKey;
+      const stranger = await funder.fresh(1);
+      await assertFails(upgradeAdapter(program, wallet, paState, wallet).rpc(), {
+        program,
+        error: "InvalidUpgradeBuffer",
+      });
+      await assertFails(
+        upgradeAdapter(program, stranger.publicKey, paState, stranger.publicKey).signers([stranger]).rpc(),
+        { program, error: "OwnableUnauthorizedAccount" },
+      );
+    });
+
+    // migrate_state reads only the previous schema version's layout.
+    it("migrate_state refuses a version other than the previous one", () =>
+      assertFails(migrateState(program, provider.wallet.publicKey).rpc(), {
+        program,
+        error: "UnsupportedStateSchema",
+      }));
   });
 });

@@ -164,14 +164,6 @@ export async function ensurePaused(): Promise<void> {
   if (!(await program.account.paStateAccount.fetch(paState)).paused) await pauseAsOwner();
 }
 
-/** Set the TxData expiry bounds as the adapter authority. */
-export async function setExpiryBounds(minSlots: number, maxSlots: number): Promise<void> {
-  await program.methods
-    .updateExpiryConfig(new anchor.BN(minSlots), new anchor.BN(maxSlots))
-    .accountsPartial({ paState, authority: provider.wallet.publicKey })
-    .rpc();
-}
-
 /**
  * Assert that `fixtureName` has not been settled on this deployment.
  *
@@ -383,22 +375,14 @@ export function useAdapterSuite(options: { initialize?: boolean } = {}) {
   let suiteStartBalance = 0;
   let testStartBalance = 0;
 
-  async function uploadTxData(
-    authority: Keypair,
-    payload: Buffer,
-    expiresSlotOverride?: anchor.BN,
-  ): Promise<TxDataUpload> {
-    const upload = await uploadTxDataTo(program, paState, authority, payload, expiresSlotOverride);
+  async function uploadTxData(authority: Keypair, payload: Buffer): Promise<TxDataUpload> {
+    const upload = await uploadTxDataTo(program, authority, payload);
     openTxData.push({ uploadId: upload.uploadId, txData: upload.txData, authority });
     return upload;
   }
 
-  async function initTxData(
-    authority: Keypair,
-    payloadSize: number,
-    expiresSlotOverride?: anchor.BN,
-  ): Promise<TxDataUpload> {
-    const init = await initTxDataOf(program, paState, authority, payloadSize, expiresSlotOverride);
+  async function initTxData(authority: Keypair, payloadSize: number): Promise<TxDataUpload> {
+    const init = await initTxDataOf(program, authority, payloadSize);
     openTxData.push({ uploadId: init.uploadId, txData: init.txData, authority });
     return init;
   }

@@ -75,10 +75,8 @@ The PA stores each call as an `ExpirableBlob` in the external payload. The call 
 The chunked path creates one buffer account for each upload. An integrator must know these facts. The source is the `txdata_*` handlers in `lib.rs` and the account constraints below them.
 
 - **Identity:** the account is a PDA of `["tx_data", authority, upload_id as u64 LE]`. The uploader chooses the `upload_id`. One authority can run parallel uploads under different IDs.
-- **Roles:** the account records its `authority`, the signer that creates it and pays its rent. Only the authority can write chunks, extend the deadline, settle from the account, or close the account early. The rent always returns to the authority.
-- **Expiry:** `txdata_init` takes an `expires_slot`. It must be between `min_expiry_slots` and `max_expiry_slots` from the current slot. The PA state account holds these bounds. The operator can change them within the fixed limits of the program (`MIN_ALLOWED_EXPIRY` to `MAX_ALLOWED_EXPIRY`, `state.rs`). Read the bounds from the chain. Do not assume the defaults.
-- **Deadline:** after expiry, the PA rejects writes and settlement. `txdata_extend` can move the deadline later. The new deadline must be strictly later than the current one, and it must be within the same bounds.
-- **Anyone can close an expired account:** after expiry, any signer can call `txdata_close_expired`. The rent still goes to the stored `authority`. So an abandoned upload does not lock its rent permanently.
+- **Roles:** the account records its `authority`, the signer that creates it and pays its rent. Only the authority can write chunks, settle from the account, or close the account. It can close the account at any time, and the rent returns to it.
+- **No expiry:** an upload stays on chain, with its rent, until its authority closes it. So close each upload after the settlement, or when you abandon it.
 - **Capacity:** `txdata_init` sets the capacity, and the account is allocated at that size immediately. Settlement deserializes only the bytes that were written (`payload[..written_len]`). So the capacity must be at least the length of the serialized transaction. The tests use exactly that size.
 
 ## Events
@@ -173,4 +171,4 @@ The deployed build holds two values, as pa-evm's implementation holds them as im
 
 The state account (`PAStateAccount`, PDA seed `pa_state`) holds its layout number at byte 8 of the account data, directly after the Anchor discriminator. A client can decode the account directly, not through the published IDL. Such a client must compare that byte with the layout that the client was written for before it reads other fields.
 
-Every instruction that reads the account refuses a version other than the version of the program. The exception is the migration instruction of a release. It accepts only the previous version, and rewrites the account in the current layout. So a version mismatch that a client sees means a deployment during a migration, not corrupt data.
+Every instruction that reads the account refuses a version other than the version of the program. There are two exceptions. The migration instruction of a release accepts only the previous version, and rewrites the account in the current layout. `upgrade` reads only the owner, in any version. So a version mismatch that a client sees means a deployment during a migration, not corrupt data.

@@ -18,7 +18,6 @@ use anoma_pa_solana_client::submission::{
     read_adapter_verifier, read_verifier_program, settlement_failure,
 };
 use anoma_pa_solana_client::{
-    constants::TXDATA_EXPIRY_SLOTS_DEFAULT,
     events::{cpi_event_discriminator, decode_cpi_event},
     pda::AdapterVerifier,
 };
@@ -154,21 +153,13 @@ impl ProtocolAdapter {
         transaction: Transaction,
     ) -> anyhow::Result<Result<Executed, Refusal>> {
         // One blockhash serves every transaction of the settlement.
-        let (submission, slot, blockhash) = futures::try_join!(
-            self.prepare(transaction),
-            async {
-                self.rpc
-                    .get_slot()
-                    .await
-                    .context("failed to fetch the slot")
-            },
-            latest_blockhash(&self.rpc),
-        )?;
+        let (submission, blockhash) =
+            futures::try_join!(self.prepare(transaction), latest_blockhash(&self.rpc))?;
         self.commitment_tree.catch_up(submission.state())?;
 
         let upload_id = self.next_upload_id;
         self.next_upload_id = upload_id.wrapping_add(1);
-        let plan = submission.plan_settlement(upload_id, slot + TXDATA_EXPIRY_SLOTS_DEFAULT)?;
+        let plan = submission.plan_settlement(upload_id)?;
         self.refuse_on_live_cluster(&planned_instructions(&plan))?;
 
         let (rpc, payer) = (&*self.rpc, &*self.payer);
@@ -478,16 +469,9 @@ fn refusal_for(error: ProtocolAdapterError) -> Option<Refusal> {
         | ProtocolAdapterError::RootPdaMismatch
         | ProtocolAdapterError::RootMarkerMissing
         | ProtocolAdapterError::RootMarkerUnexpected
-        | ProtocolAdapterError::TxDataExpired
         | ProtocolAdapterError::TxDataBoundsExceeded
-        | ProtocolAdapterError::TxDataExpiryTooSoon
-        | ProtocolAdapterError::TxDataExpiryTooLate
-        | ProtocolAdapterError::TxDataExtendMustIncrease
-        | ProtocolAdapterError::TxDataNotExpired
-        | ProtocolAdapterError::InvalidExpiryConfig
         | ProtocolAdapterError::InvalidTransactionData
         | ProtocolAdapterError::EmptyTransactionNotAllowed
-        | ProtocolAdapterError::VerifierRouterFailed
         | ProtocolAdapterError::InvalidVerifierRouter
         | ProtocolAdapterError::RiscZeroVerifierSelectorMismatch
         | ProtocolAdapterError::RiscZeroProofTooShort
@@ -504,9 +488,6 @@ fn refusal_for(error: ProtocolAdapterError) -> Option<Refusal> {
         | ProtocolAdapterError::RiscZeroVerifierPaused
         | ProtocolAdapterError::InvalidVerifierEntry
         | ProtocolAdapterError::TreeMaxDepthReached
-        | ProtocolAdapterError::InvalidMarker
-        | ProtocolAdapterError::MarkerUnexpectedOwner
-        | ProtocolAdapterError::MarkerUnexpectedData
         | ProtocolAdapterError::PreExistingRoot
         | ProtocolAdapterError::UnsupportedStateSchema
         | ProtocolAdapterError::ZeroLogicRefNotAllowed
@@ -817,7 +798,7 @@ mod tests {
         );
         SettlementPlan {
             upload: uploads.then(|| Upload {
-                init: transaction(vec![instance.txdata_init_ix(&key, 0, 1, 2)]),
+                init: transaction(vec![instance.txdata_init_ix(&key, 0, 1)]),
                 writes: vec![transaction(vec![instance.txdata_write_ix(
                     &key,
                     0,

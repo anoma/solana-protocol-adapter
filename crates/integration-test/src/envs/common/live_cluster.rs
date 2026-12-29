@@ -15,7 +15,7 @@ use surfpool_sdk::Pubkey;
 /// The adapter's instructions a live cluster is sent, by their IDL names: a
 /// settlement's, its upload's, and the reads. Every other instruction of the
 /// adapter is refused.
-const ADAPTER_INSTRUCTIONS: [(&str, &[u8]); 11] = [
+const ADAPTER_INSTRUCTIONS: [(&str, &[u8]); 9] = [
     ("execute", args::Execute::DISCRIMINATOR),
     (
         "execute_from_txdata",
@@ -23,12 +23,7 @@ const ADAPTER_INSTRUCTIONS: [(&str, &[u8]); 11] = [
     ),
     ("txdata_init", args::TxdataInit::DISCRIMINATOR),
     ("txdata_write", args::TxdataWrite::DISCRIMINATOR),
-    ("txdata_extend", args::TxdataExtend::DISCRIMINATOR),
     ("txdata_close", args::TxdataClose::DISCRIMINATOR),
-    (
-        "txdata_close_expired",
-        args::TxdataCloseExpired::DISCRIMINATOR,
-    ),
     (
         "risc_zero_verifier_paused",
         args::RiscZeroVerifierPaused::DISCRIMINATOR,
@@ -310,10 +305,7 @@ mod tests {
                 instance.transfer_ownership_ix(&KEY, &KEY),
             ),
             ("renounce_ownership", instance.renounce_ownership_ix(&KEY)),
-            (
-                "update_expiry_config",
-                instance.update_expiry_config_ix(&KEY, 1, 2),
-            ),
+            ("migrate_state", instance.migrate_state_ix(&KEY)),
             ("upgrade", instance.upgrade_ix(&KEY, &KEY, &KEY)),
         ] {
             refused(&cluster, ix, &format!("protocol_adapter/{name}"));
@@ -341,11 +333,9 @@ mod tests {
         let mut sent = vec![
             instance.execute_ix(&KEY, &crate::envs::common::empty_transaction(), accounts()),
             instance.execute_from_txdata_ix(&KEY, 0, accounts()),
-            instance.txdata_init_ix(&KEY, 0, 1, 2),
+            instance.txdata_init_ix(&KEY, 0, 1),
             instance.txdata_write_ix(&KEY, 0, 0, &[1]),
-            instance.txdata_extend_ix(&KEY, 0, 3),
             instance.txdata_close_ix(&KEY, 0),
-            instance.txdata_close_expired_ix(&KEY, &KEY, 0),
             instance.risc_zero_verifier_paused_ix(&VERIFIER),
             instance.version_ix(),
             instance.risc_zero_verifier_router_ix(),

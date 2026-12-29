@@ -1,71 +1,15 @@
 /**
- * TxData uploads under the deployment's expiry bounds: expiry validation at
- * init and extend, closing, and the authority and bounds constraints.
+ * TxData uploads: closing, and the authority and bounds constraints.
  */
-import * as anchor from "@anchor-lang/core";
-import { Keypair } from "@solana/web3.js";
 import { assert } from "chai";
 import { deriveTxDataPda } from "../client/pda";
 import { assertFails } from "./utils/helpers";
-import {
-  provider,
-  program,
-  paState,
-  DUMMY_ROOT_MARKER,
-  settleFromTxDataBuilder,
-  useAdapterSuite,
-} from "./utils/adapterSuite";
+import { provider, program, DUMMY_ROOT_MARKER, settleFromTxDataBuilder, useAdapterSuite } from "./utils/adapterSuite";
 
 describe("TxData lifecycle", () => {
   const { funder, initTxData } = useAdapterSuite();
 
-  // The tests below pick their expiry slots from the bounds the deployment
-  // holds. They are read, not set: setting them is owner-only, and a cluster
-  // run's wallet owns nothing. `midSlots` lies well inside both bounds.
-  let minSlots: number;
-  let maxSlots: number;
-  let midSlots: number;
-  before(async () => {
-    const state = await program.account.paStateAccount.fetch(paState);
-    minSlots = state.minExpirySlots.toNumber();
-    maxSlots = state.maxExpirySlots.toNumber();
-    midSlots = Math.floor((minSlots + maxSlots) / 2);
-  });
-
-  describe("protocol-adapter (TxData Expiration)", () => {
-    it("rejects txdata_init with expires_slot too soon", async () => {
-      const authority = await funder.fresh(1);
-      const slot = await provider.connection.getSlot("confirmed");
-      // One slot short of the minimum from a slot the transaction lands at or after
-      const expiresSlot = new anchor.BN(slot + minSlots - 1);
-
-      await assertFails(initTxData(authority, 100, expiresSlot), { program, error: "TxDataExpiryTooSoon" });
-    });
-
-    it("rejects txdata_init with expires_slot too late", async () => {
-      const authority = await funder.fresh(1);
-      const slot = await provider.connection.getSlot("confirmed");
-      // Past the maximum by more than the slots the transaction can take to land
-      const expiresSlot = new anchor.BN(slot + maxSlots + 1000);
-
-      await assertFails(initTxData(authority, 100, expiresSlot), { program, error: "TxDataExpiryTooLate" });
-    });
-
-    it("accepts txdata_init with valid expires_slot", async () => {
-      const authority = await funder.fresh(1);
-
-      const slot = await provider.connection.getSlot("confirmed");
-      const expiresSlot = new anchor.BN(slot + midSlots);
-      const { txData } = await initTxData(authority, 100, expiresSlot);
-
-      const txDataAccount = await program.account.txDataAccount.fetch(txData);
-      assert.equal(
-        txDataAccount.expiresSlot.toNumber(),
-        expiresSlot.toNumber(),
-        "expires_slot should be set correctly",
-      );
-    });
-
+  describe("protocol-adapter (TxData closing)", () => {
     it("allows authority to close TxData anytime", async () => {
       const authority = await funder.fresh(2);
 
@@ -147,77 +91,6 @@ describe("TxData lifecycle", () => {
         { program, error: "ConstraintSeeds" },
       );
     });
-
-    it("extends TxData expiration deadline successfully", async () => {
-      const authority = await funder.fresh(2);
-
-      const slot = await provider.connection.getSlot("confirmed");
-      const initialExpiry = new anchor.BN(slot + midSlots);
-      const { uploadId, txData } = await initTxData(authority, 100, initialExpiry);
-
-      let txDataAccount = await program.account.txDataAccount.fetch(txData);
-      assert.equal(txDataAccount.expiresSlot.toNumber(), initialExpiry.toNumber());
-
-      const currentSlot = await provider.connection.getSlot("confirmed");
-      const newExpiry = new anchor.BN(currentSlot + maxSlots);
-
-      await program.methods
-        .txdataExtend(uploadId, newExpiry)
-        .accountsStrict({
-          paState,
-          txData,
-          authority: authority.publicKey,
-        })
-        .signers([authority])
-        .rpc();
-
-      txDataAccount = await program.account.txDataAccount.fetch(txData);
-      assert.equal(txDataAccount.expiresSlot.toNumber(), newExpiry.toNumber(), "expires_slot should be updated");
-    });
-
-    it("rejects txdata_extend that doesn't increase expires_slot", async () => {
-      const authority = await funder.fresh(2);
-
-      const slot = await provider.connection.getSlot("confirmed");
-      const initialExpiry = new anchor.BN(slot + maxSlots);
-      const { uploadId, txData } = await initTxData(authority, 100, initialExpiry);
-
-      const currentSlot = await provider.connection.getSlot("confirmed");
-      const lowerExpiry = new anchor.BN(currentSlot + midSlots); // Within the bounds, but before the current expires_slot
-
-      await assertFails(
-        program.methods
-          .txdataExtend(uploadId, lowerExpiry)
-          .accountsStrict({
-            paState,
-            txData,
-            authority: authority.publicKey,
-          })
-          .signers([authority])
-          .rpc(),
-        { program, error: "TxDataExtendMustIncrease" },
-      );
-    });
-
-    it("rejects txdata_close_expired for non-expired TxData", async () => {
-      const [authority, cleaner] = await Promise.all([funder.fresh(2), funder.fresh(1)]);
-
-      const slot = await provider.connection.getSlot("confirmed");
-      const { uploadId, txData } = await initTxData(authority, 100, new anchor.BN(slot + midSlots));
-
-      await assertFails(
-        program.methods
-          .txdataCloseExpired(uploadId)
-          .accountsStrict({
-            txData,
-            payer: cleaner.publicKey,
-            authority: authority.publicKey,
-          })
-          .signers([cleaner])
-          .rpc(),
-        { program, error: "TxDataNotExpired" },
-      );
-    });
   });
 
   describe("protocol-adapter (TxData authority and bounds checks)", () => {
@@ -276,29 +149,6 @@ describe("TxData lifecycle", () => {
       await assertFails(
         settleFromTxDataBuilder(wrongAuthority.publicKey, uploadId, txData, DUMMY_ROOT_MARKER, [], false)
           .signers([wrongAuthority])
-          .rpc(),
-        { program, error: "ConstraintSeeds" },
-      );
-    });
-
-    it("rejects txdata_close_expired that sends the rent to an account other than the uploader", async () => {
-      const [authority, cleaner] = await Promise.all([funder.fresh(2), funder.fresh(1)]);
-      const otherRecipient = Keypair.generate().publicKey;
-
-      const slot = await provider.connection.getSlot("confirmed");
-      const { uploadId, txData } = await initTxData(authority, 100, new anchor.BN(slot + midSlots));
-
-      // Hits ConstraintSeeds before TxDataNotExpired
-      // because Anchor validates account constraints before running the handler body
-      await assertFails(
-        program.methods
-          .txdataCloseExpired(uploadId)
-          .accountsStrict({
-            txData,
-            payer: cleaner.publicKey,
-            authority: otherRecipient,
-          })
-          .signers([cleaner])
           .rpc(),
         { program, error: "ConstraintSeeds" },
       );

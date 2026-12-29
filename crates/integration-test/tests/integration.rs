@@ -4,7 +4,6 @@
 //! commitments added.
 
 use anchor_lang::Discriminator;
-use anoma_pa_solana_client::constants::TXDATA_EXPIRY_SLOTS_DEFAULT;
 use anoma_pa_solana_client::generated::protocol_adapter::client::args;
 use anoma_pa_solana_integration_test::envs::local::Environment as SolanaLocalEnv;
 use anoma_pa_solana_integration_test::fixtures::oversized_passthrough;
@@ -167,13 +166,10 @@ async fn a_settlement_that_fits_one_transaction_settles_in_it() -> anyhow::Resul
 #[tokio::test(flavor = "multi_thread")]
 async fn an_upload_an_earlier_run_left_open_does_not_block_the_next_runs() -> anyhow::Result<()> {
     let mut env = SolanaLocalEnv::setup_bare().await?;
-    let slot = env.protocol_adapter.rpc.get_slot().await?;
-    let left_open = env.protocol_adapter.instance().txdata_init_ix(
-        &env.protocol_adapter.payer_pubkey(),
-        0,
-        1,
-        slot + TXDATA_EXPIRY_SLOTS_DEFAULT,
-    );
+    let left_open =
+        env.protocol_adapter
+            .instance()
+            .txdata_init_ix(&env.protocol_adapter.payer_pubkey(), 0, 1);
     env.send(&[left_open], &[])
         .await
         .context("failed to leave an earlier run's upload open")?;
@@ -212,12 +208,11 @@ async fn a_settlement_another_submitter_made_does_not_stop_the_harness() -> anyh
     env.protocol_adapter.settled(first).await?;
 
     let other = prove_actions(&env, &trivial::build_many(1, 83)?).await?;
-    let slot = env.protocol_adapter.rpc.get_slot().await?;
     let plan = env
         .protocol_adapter
         .prepare(other)
         .await?
-        .plan_settlement(0, slot + TXDATA_EXPIRY_SLOTS_DEFAULT)?;
+        .plan_settlement(0)?;
     anyhow::ensure!(
         plan.upload.is_none(),
         "the other submitter's settlement needs an upload: the test needs one that is inline"

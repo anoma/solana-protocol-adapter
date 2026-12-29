@@ -85,6 +85,15 @@ describe("protocol-adapter (ownership and upgrades) @localnet", () => {
       );
     });
 
+    // The state account is unchecked, so nothing but its address says whose owner it holds.
+    it("rejects another account as the state", () =>
+      assertFails(
+        upgradeAdapter(program, wallet, paState, wallet)
+          .accountsPartial({ paState: Keypair.generate().publicKey })
+          .rpc(),
+        { program, error: "ConstraintSeeds", account: "pa_state" },
+      ));
+
     it("rejects an account that is not a loader buffer", () =>
       assertFails(upgradeAdapter(program, wallet, paState, wallet).rpc(), {
         program,
