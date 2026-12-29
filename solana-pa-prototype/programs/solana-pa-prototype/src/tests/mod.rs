@@ -1,5 +1,6 @@
 pub mod utils;
 
+mod caller_tests;
 mod error_tests;
 mod events_tests;
 mod external_calls_tests;
