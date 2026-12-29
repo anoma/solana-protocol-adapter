@@ -8,9 +8,10 @@ use anchor_lang::solana_program::instruction::TRANSACTION_LEVEL_STACK_HEIGHT;
 use anchor_lang::solana_program::sysvar::instructions::{
     construct_instructions_data, BorrowedInstruction,
 };
-use solana_instructions_sysvar::ID as IX_SYSVAR_ID;
+use solana_instructions_sysvar::{store_current_index_checked, ID as IX_SYSVAR_ID};
 use solana_sysvar::program_stubs::{set_syscall_stubs, SyscallStubs};
 
+use super::utils::make_account_info_with_data;
 use crate::caller::is_called_by;
 
 const ADAPTER: Pubkey = Pubkey::new_from_array([1; 32]);
@@ -42,18 +43,11 @@ fn accepts(programs: &[Pubkey], current: u16, depth: usize, sysvar: Pubkey) -> b
         })
         .collect();
     let mut data = construct_instructions_data(&instructions);
-    // The runtime keeps the current instruction's index in the last two bytes.
-    let index = data.len() - 2;
-    data[index..].copy_from_slice(&current.to_le_bytes());
-    let (mut lamports, owner) = (0, Pubkey::default());
-    let ix_sysvar = AccountInfo::new(
-        &sysvar,
-        false,
-        false,
-        &mut lamports,
-        &mut data,
-        &owner,
-        false,
+    store_current_index_checked(&mut data, current).unwrap();
+    let owner = Pubkey::default();
+    make_account_info_with_data!(
+        ix_sysvar, &sysvar, owner: &owner, lamports: 0, data: data,
+        signer: false, writable: false, executable: false
     );
     is_called_by(&ADAPTER, &ix_sysvar)
 }
