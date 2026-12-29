@@ -110,8 +110,8 @@ describe("protocol-adapter (Tree growth and multi-settlement)", () => {
   });
 
   it("retains a root marker for the v2 settlement's resulting root", async () => {
-    // `newRootMarker` is a required named account, so the v2 settlement above
-    // could not have succeeded without supplying it. This checks that one
+    // The v2 settlement above creates a resource, so it could not have
+    // succeeded without its `newRootMarker`. This checks that one
     // instance, for the root the v2 settlement produced.
     const info = await provider.connection.getAccountInfo(deriveRootPda(v2Root));
     assert.ok(info, "Root marker should exist for the root the v2 settlement produced");

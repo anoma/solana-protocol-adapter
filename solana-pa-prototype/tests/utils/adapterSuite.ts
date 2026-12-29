@@ -424,9 +424,8 @@ export function useAdapterSuite(options: { initialize?: boolean } = {}) {
   ): Promise<string> {
     const authority = await funder.fresh(2);
     const { uploadId, txData } = await uploadTxData(authority, payload);
-    // A settlement expected to succeed must predict its produced-root marker
-    // from the transaction's created commitments; one expected to fail passes
-    // an explicit (dummy) marker instead.
+    // Without an explicit marker, predict it from the transaction's created
+    // commitments.
     let newRootMarker = options?.newRootMarker;
     if (newRootMarker === undefined) {
       assert.ok(
