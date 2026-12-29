@@ -93,8 +93,8 @@ describe("protocol-adapter (Tree growth and multi-settlement)", () => {
     );
     assert.deepEqual(
       Buffer.from(executed.data.transactionId),
-      transactionIdOf([settledAction.actionTreeRoot]),
-      "TransactionExecuted carries the keccak of the transaction's action tree roots",
+      transactionIdOf([settledAction]),
+      "TransactionExecuted carries the hash the transaction's delta proof signs",
     );
 
     const fwdEvents = events.filter((e) => e.name === "forwarderCallExecuted");
